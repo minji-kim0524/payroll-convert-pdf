@@ -1,0 +1,139 @@
+"""core/pipeline.py 테스트. 실제 Excel·LibreOffice 대신 가짜 변환기를 쓴다."""
+
+from pathlib import Path
+
+import pytest
+from make_fixtures import (
+    create_payroll_workbook,
+    create_roster_workbook,
+    fake_roster_rows,
+    write_blank_pdf,
+)
+from pypdf import PasswordType, PdfReader
+
+from payslip.converters.base import ConversionError
+from payslip.core.pipeline import build_preview, generate_payslips
+from payslip.core.roster import MatchedEmployee
+
+
+class FakeConverter:
+    """빈 PDF를 만드는 가짜 변환기. fail_on에 있는 시트는 변환에 실패한다."""
+
+    def __init__(self, fail_on: set[str] | None = None, crash_on: set[str] | None = None):
+        self.fail_on = fail_on or set()
+        self.crash_on = crash_on or set()
+        self.converted: list[str] = []
+        self.output_paths: list[Path] = []
+
+    def convert(self, workbook_path: Path, sheet_name: str, output_path: Path) -> None:
+        self.output_paths.append(output_path)
+        if sheet_name in self.fail_on:
+            raise ConversionError("인쇄 영역이 비어 있습니다")
+        if sheet_name in self.crash_on:
+            raise RuntimeError("예상하지 못한 오류")
+        write_blank_pdf(output_path)
+        self.converted.append(sheet_name)
+
+
+# ── build_preview ────────────────────────────────
+
+
+def test_build_preview_roster_inside_payroll_excludes_roster_sheet(tmp_path):
+    path = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx",
+        roster_rows=fake_roster_rows(["김철수", "이영희"]),
+        roster_sheet="명단",
+    )
+
+    preview = build_preview(path, path, roster_sheet="명단")
+
+    assert preview.sheets.employee_sheets == ("김철수", "이영희", "박민수")
+    assert preview.sheets.excluded_sheets == ("요약", "명단")
+    assert [e.sheet_name for e in preview.roster_match.matched] == ["김철수", "이영희"]
+    assert preview.roster_match.missing == ("박민수",)
+    assert preview.pay_period == 10
+
+
+def test_build_preview_separate_roster_file_matches_all(tmp_path):
+    payroll = create_payroll_workbook(tmp_path / "급여대장.xlsx")
+    roster = create_roster_workbook(tmp_path / "명부.xlsx", fake_roster_rows())
+
+    preview = build_preview(payroll, roster)
+
+    assert len(preview.roster_match.matched) == 3
+    assert preview.roster_match.has_problems is False
+    assert preview.pay_period is None
+
+
+# ── generate_payslips ────────────────────────────
+
+EMPLOYEES = [MatchedEmployee("김철수", "0000001"), MatchedEmployee("이영희", "0000002")]
+
+
+def test_generate_payslips_all_succeed_creates_encrypted_pdfs(tmp_path):
+    output_dir = tmp_path / "output"
+
+    report = generate_payslips(
+        tmp_path / "급여대장.xlsx", EMPLOYEES, 10, output_dir, FakeConverter()
+    )
+
+    assert [path.name for path in report.succeeded] == [
+        "10월 급여명세서(김철수).pdf",
+        "10월 급여명세서(이영희).pdf",
+    ]
+    assert report.failed == ()
+    reader = PdfReader(output_dir / "10월 급여명세서(이영희).pdf")
+    assert reader.decrypt("0000002") == PasswordType.USER_PASSWORD
+
+
+def test_generate_payslips_conversion_error_continues_with_others(tmp_path):
+    converter = FakeConverter(fail_on={"김철수"})
+
+    report = generate_payslips(tmp_path / "x.xlsx", EMPLOYEES, 10, tmp_path / "out", converter)
+
+    assert [path.name for path in report.succeeded] == ["10월 급여명세서(이영희).pdf"]
+    assert report.failed[0].sheet_name == "김철수"
+    assert "PDF 변환에 실패" in report.failed[0].reason
+
+
+def test_generate_payslips_unexpected_error_reports_without_details(tmp_path):
+    converter = FakeConverter(crash_on={"김철수"})
+
+    report = generate_payslips(tmp_path / "x.xlsx", EMPLOYEES, 10, tmp_path / "out", converter)
+
+    assert report.failed[0].reason == "처리 중 알 수 없는 오류가 발생했습니다(RuntimeError)."
+    assert len(report.succeeded) == 1
+
+
+def test_generate_payslips_existing_file_is_not_overwritten(tmp_path):
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    existing = output_dir / "10월 급여명세서(김철수).pdf"
+    existing.write_bytes(b"existing")
+    converter = FakeConverter()
+
+    report = generate_payslips(tmp_path / "x.xlsx", EMPLOYEES, 10, output_dir, converter)
+
+    assert existing.read_bytes() == b"existing"
+    assert "이미 있습니다" in report.failed[0].reason
+    assert converter.converted == ["이영희"]  # 이미 있으면 변환도 하지 않는다
+
+
+@pytest.mark.parametrize("crash", [False, True])
+def test_generate_payslips_plain_pdfs_are_deleted(tmp_path, crash):
+    converter = FakeConverter(crash_on={"이영희"} if crash else None)
+
+    generate_payslips(tmp_path / "x.xlsx", EMPLOYEES, 10, tmp_path / "out", converter)
+
+    assert converter.output_paths
+    assert not any(path.exists() for path in converter.output_paths)
+    assert not converter.output_paths[0].parent.exists()  # 임시 폴더째 삭제
+
+
+def test_generate_payslips_invalid_month_reports_every_employee(tmp_path):
+    report = generate_payslips(
+        tmp_path / "x.xlsx", EMPLOYEES, 13, tmp_path / "out", FakeConverter()
+    )
+
+    assert len(report.failed) == 2
+    assert all("귀속월" in failure.reason for failure in report.failed)
