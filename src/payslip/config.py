@@ -11,5 +11,12 @@ FORBIDDEN_FILENAME_CHARS = '\\/:*?"<>|'
 # 실제 급여대장을 확인한 뒤 조정한다.
 EXCLUDED_SHEET_NAMES = frozenset({"요약", "합계", "직원명부"})
 
+# 주민번호 명부의 헤더로 인식할 이름. 공백은 무시하고 비교한다.
+ROSTER_NAME_HEADERS = frozenset({"이름", "성명", "직원명", "사원명"})
+ROSTER_ID_HEADERS = frozenset({"주민번호", "주민등록번호", "주민번호뒷자리", "주민등록번호뒷자리"})
+
+# 명부에서 헤더 줄을 찾을 때 위에서부터 살펴볼 최대 줄 수 (제목 줄이 있는 경우 대비).
+ROSTER_HEADER_SEARCH_ROWS = 10
+
 # PDF 암호화 방식. 생략하면 pypdf가 안전하지 않은 RC4를 쓰므로 반드시 명시한다.
 PDF_ENCRYPTION_ALGORITHM = "AES-256"
