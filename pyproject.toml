@@ -26,6 +26,7 @@ packages = ["src/payslip"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["*.test.py"]
+pythonpath = ["tests"]                # 테스트에서 make_fixtures를 import하기 위함
 addopts = "--import-mode=importlib"   # 파일명에 점(.)이 있어도 불러올 수 있게 함
 
 [tool.ruff]
