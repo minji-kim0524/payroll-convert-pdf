@@ -1,0 +1,36 @@
+[project]
+name = "payslip"
+version = "0.1.0"
+description = "엑셀 급여대장의 직원별 탭을 암호가 걸린 급여명세서 PDF로 변환하는 데스크톱 프로그램"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "openpyxl>=3.1",
+    "pypdf[crypto]>=5.0",                         # [crypto]: AES-256 암호화에 필요
+    "pywin32>=306; sys_platform == 'win32'",      # 방안 A: Excel 조작 (Windows 전용)
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/payslip"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["*.test.py"]
+addopts = "--import-mode=importlib"   # 파일명에 점(.)이 있어도 불러올 수 있게 함
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
