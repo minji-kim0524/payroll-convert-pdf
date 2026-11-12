@@ -1,0 +1,19 @@
+"""③ 시트 → PDF 변환기의 공통 인터페이스."""
+
+from pathlib import Path
+from typing import Protocol
+
+
+class ConversionError(Exception):
+    """시트를 PDF로 변환하지 못했을 때 발생한다."""
+
+
+class PdfConverter(Protocol):
+    """급여대장의 시트 하나를 PDF 파일 하나로 변환한다.
+
+    구현체: ExcelConverter(Windows + Excel), LibreOfficeConverter(Mac·Excel 없는 PC).
+    """
+
+    def convert(self, workbook_path: Path, sheet_name: str, output_path: Path) -> None:
+        """workbook_path의 sheet_name 시트를 output_path에 암호화 전 PDF로 저장한다."""
+        ...

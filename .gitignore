@@ -1,0 +1,29 @@
+# ── 개인정보 (절대 커밋 금지) ──────────────────────
+# 실제 급여대장·주민번호 명부·생성된 PDF
+*.xlsx
+*.xlsm
+*.xls
+*.pdf
+output/
+
+# 테스트용 가짜 데이터도 make_fixtures.py로만 만든다
+tests/fixtures/*
+!tests/fixtures/.gitkeep
+
+# ── Python ──────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# ── .exe 빌드 결과 (PyInstaller) ────────────────
+build/
+dist/
+*.spec
+
+# ── OS ──────────────────────────────────────────
+.DS_Store
+Thumbs.db
