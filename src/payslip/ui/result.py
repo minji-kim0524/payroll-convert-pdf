@@ -1,1 +1,69 @@
-"""④ 완료 화면: 결과 폴더 열기 버튼, 실패 건 목록."""
+"""④ 완료 화면: 결과 요약, 실패 건 목록, 결과 폴더 열기 버튼."""
+
+import os
+import subprocess
+import sys
+import tkinter as tk
+from collections.abc import Callable
+from pathlib import Path
+from tkinter import messagebox, ttk
+
+from payslip.core.pipeline import Report
+from payslip.ui.messages import format_report_summary
+
+
+class ResultFrame(ttk.Frame):
+    """생성 결과를 보여 준다."""
+
+    def __init__(
+        self, master: tk.Misc, report: Report, output_dir: Path, on_restart: Callable[[], None]
+    ) -> None:
+        super().__init__(master, padding=24)
+        self._output_dir = output_dir
+
+        title = "완료했습니다" if not report.failed else "일부 직원은 만들지 못했습니다"
+        ttk.Label(self, text=title, style="Title.TLabel").pack(anchor="w")
+        ttk.Label(self, text=format_report_summary(report)).pack(anchor="w", pady=(4, 0))
+        ttk.Label(self, text=f"저장 위치: {output_dir}", wraplength=580).pack(
+            anchor="w", pady=(4, 16)
+        )
+
+        if report.failed:
+            failure_box = ttk.LabelFrame(self, text="만들지 못한 직원", padding=8)
+            failure_box.pack(fill="both", expand=True)
+            table = ttk.Treeview(
+                failure_box, columns=("sheet", "reason"), show="headings", height=8
+            )
+            table.heading("sheet", text="시트(직원)")
+            table.heading("reason", text="이유")
+            table.column("sheet", width=140, stretch=False)
+            table.column("reason", width=420)
+            for failure in report.failed:
+                table.insert("", "end", values=(failure.sheet_name, failure.reason))
+            table.pack(fill="both", expand=True)
+
+        buttons = ttk.Frame(self)
+        buttons.pack(fill="x", side="bottom", pady=(20, 0))
+        ttk.Button(buttons, text="처음으로", command=on_restart).pack(side="left")
+        open_button = ttk.Button(buttons, text="결과 폴더 열기", command=self._open_output_dir)
+        open_button.pack(side="right")
+        if not report.succeeded:
+            open_button.configure(state="disabled")
+
+    def _open_output_dir(self) -> None:
+        try:
+            open_folder(self._output_dir)
+        except (OSError, subprocess.CalledProcessError):
+            messagebox.showerror(
+                "폴더를 열 수 없습니다", f"직접 열어 주세요: {self._output_dir}", parent=self
+            )
+
+
+def open_folder(path: Path) -> None:
+    """운영체제의 파일 탐색기로 폴더를 연다."""
+    if sys.platform == "win32":
+        os.startfile(path)
+    elif sys.platform == "darwin":
+        subprocess.run(["open", str(path)], check=True)
+    else:
+        subprocess.run(["xdg-open", str(path)], check=True)

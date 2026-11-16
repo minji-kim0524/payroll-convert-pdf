@@ -1,6 +1,147 @@
-"""메인 창. 파일 선택 → 미리보기 → 생성 → 완료의 4단계 화면을 전환한다."""
+"""메인 창. 파일 선택 → 미리보기 → 생성 → 완료의 4단계 화면을 전환한다.
+
+PDF 생성은 오래 걸리므로 별도 스레드에서 돌리고, 진행 상황은 큐로 받아 화면 스레드에서 그린다.
+(tkinter 위젯은 화면 스레드에서만 건드려야 한다.)
+"""
+
+import queue
+import threading
+import tkinter as tk
+from collections.abc import Callable
+from pathlib import Path
+from tkinter import messagebox, ttk
+
+from payslip.converters import get_converter
+from payslip.converters.base import PdfConverter
+from payslip.core.pipeline import Report, build_preview, generate_payslips
+from payslip.core.roster import MatchedEmployee, RosterFormatError
+from payslip.core.workbook import WorkbookOpenError
+from payslip.ui.drop_zone import FileSelectFrame
+from payslip.ui.preview import PreviewFrame
+from payslip.ui.progress import ProgressFrame
+from payslip.ui.result import ResultFrame
+
+WINDOW_TITLE = "급여명세서 PDF 만들기"
+WINDOW_SIZE = "680x560"
+QUEUE_POLL_MS = 100
+
+
+class App:
+    """화면 전환과 백그라운드 생성 작업을 관리한다."""
+
+    def __init__(
+        self, root: tk.Tk, converter_factory: Callable[[], PdfConverter] = get_converter
+    ) -> None:
+        self.root = root
+        self._converter_factory = converter_factory
+        self._events: queue.Queue[tuple] = queue.Queue()
+        self._current: ttk.Frame | None = None
+        self._progress_frame: ProgressFrame | None = None
+
+        root.title(WINDOW_TITLE)
+        root.geometry(WINDOW_SIZE)
+        root.minsize(600, 480)
+        style = ttk.Style(root)
+        style.configure("Title.TLabel", font=("TkDefaultFont", 16, "bold"))
+        self.show_file_select()
+
+    @property
+    def current_frame(self) -> ttk.Frame | None:
+        return self._current
+
+    def _show(self, frame: ttk.Frame) -> None:
+        if self._current is not None:
+            self._current.destroy()
+        self._current = frame
+        frame.pack(fill="both", expand=True)
+
+    # ① 파일 선택
+    def show_file_select(self) -> None:
+        self._show(FileSelectFrame(self.root, on_next=self.show_preview))
+
+    # ② 미리보기
+    def show_preview(
+        self, workbook_path: Path, roster_path: Path, roster_sheet: str | None
+    ) -> None:
+        try:
+            preview = build_preview(workbook_path, roster_path, roster_sheet)
+        except (WorkbookOpenError, RosterFormatError) as error:
+            messagebox.showerror("파일을 읽을 수 없습니다", str(error), parent=self.root)
+            return
+        if not preview.sheets.employee_sheets:
+            messagebox.showwarning(
+                "직원 시트가 없습니다",
+                "급여대장에서 직원 시트를 찾지 못했습니다.",
+                parent=self.root,
+            )
+            return
+        self._show(
+            PreviewFrame(
+                self.root, preview, on_back=self.show_file_select, on_generate=self.start_generate
+            )
+        )
+
+    # ③ 생성 (백그라운드)
+    def start_generate(
+        self, employees: list[MatchedEmployee], pay_period: int, output_dir: Path
+    ) -> None:
+        workbook_path = self._preview_workbook_path()
+        self._progress_frame = ProgressFrame(self.root, total=len(employees))
+        self._show(self._progress_frame)
+
+        def work() -> None:
+            try:
+                report = generate_payslips(
+                    workbook_path,
+                    employees,
+                    pay_period,
+                    output_dir,
+                    self._converter_factory(),
+                    on_progress=lambda *args: self._events.put(("progress", *args)),
+                )
+            except Exception as error:  # 화면이 멈추지 않도록 모든 오류를 화면 스레드로 넘긴다
+                self._events.put(("error", type(error).__name__))
+            else:
+                self._events.put(("done", report, output_dir))
+
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(QUEUE_POLL_MS, self._poll_events)
+
+    def _preview_workbook_path(self) -> Path:
+        if not isinstance(self._current, PreviewFrame):
+            raise RuntimeError("미리보기 화면에서만 생성을 시작할 수 있습니다.")
+        return self._current.workbook_path
+
+    def _poll_events(self) -> None:
+        while True:
+            try:
+                event = self._events.get_nowait()
+            except queue.Empty:
+                break
+            kind = event[0]
+            if kind == "progress" and self._progress_frame is not None:
+                self._progress_frame.update_progress(*event[1:])
+            elif kind == "done":
+                self.show_result(event[1], event[2])
+                return
+            elif kind == "error":
+                messagebox.showerror(
+                    "생성 중 오류가 발생했습니다",
+                    f"작업을 끝내지 못했습니다({event[1]}). 처음부터 다시 시도해 주세요.",
+                    parent=self.root,
+                )
+                self.show_file_select()
+                return
+        self.root.after(QUEUE_POLL_MS, self._poll_events)
+
+    # ④ 완료
+    def show_result(self, report: Report, output_dir: Path) -> None:
+        self._progress_frame = None
+        self._show(ResultFrame(self.root, report, output_dir, on_restart=self.show_file_select))
 
 
 def main() -> None:
     """프로그램 창을 띄운다."""
-    raise NotImplementedError("화면은 아직 구현 전입니다.")
+    root = tk.Tk()
+    App(root)
+    root.mainloop()

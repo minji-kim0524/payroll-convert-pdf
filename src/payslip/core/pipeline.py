@@ -4,7 +4,7 @@
 """
 
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -65,23 +65,32 @@ def build_preview(
     )
 
 
+# 진행 알림: (지금까지 끝낸 수, 전체 수, 지금 처리할 시트 이름. 모두 끝나면 None)
+ProgressCallback = Callable[[int, int, str | None], None]
+
+
 def generate_payslips(
     workbook_path: Path,
-    employees: Iterable[MatchedEmployee],
+    employees: Sequence[MatchedEmployee],
     pay_period: int,
     output_dir: Path,
     converter: PdfConverter,
+    on_progress: ProgressCallback | None = None,
 ) -> Report:
     """직원마다 시트 → PDF 변환 → 암호화를 하고 결과를 모아 돌려준다.
 
     한 명이 실패해도 나머지는 계속 만든다. 암호화 전 PDF는 임시 폴더에만 두고 바로 지운다.
+    on_progress를 주면 직원마다 처리 직전에, 그리고 모두 끝난 뒤에 한 번 더 부른다.
     """
+    total = len(employees)
     output_dir.mkdir(parents=True, exist_ok=True)
     succeeded: list[Path] = []
     failed: list[Failure] = []
 
     with tempfile.TemporaryDirectory(prefix="payslip-") as temp_dir:
         for index, employee in enumerate(employees):
+            if on_progress:
+                on_progress(index, total, employee.sheet_name)
             plain_pdf = Path(temp_dir) / f"{index}.pdf"
             try:
                 destination = output_dir / make_payslip_filename(pay_period, employee.sheet_name)
@@ -111,4 +120,6 @@ def generate_payslips(
             finally:
                 plain_pdf.unlink(missing_ok=True)
 
+    if on_progress:
+        on_progress(total, total, None)
     return Report(tuple(succeeded), tuple(failed))

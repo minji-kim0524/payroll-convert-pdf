@@ -70,3 +70,11 @@ def classify_sheets(
         target = employee_sheets if is_employee_sheet(name, excluded_set) else excluded_sheets
         target.append(name)
     return SheetSelection(tuple(employee_sheets), tuple(excluded_sheets))
+
+
+def guess_roster_sheet(sheet_names: Iterable[str]) -> str | None:
+    """이름에 '명부'·'명단'이 들어간 첫 시트를 명부 시트로 추정한다. 없으면 None."""
+    for name in sheet_names:
+        if any(keyword in name for keyword in config.ROSTER_SHEET_KEYWORDS):
+            return name
+    return None

@@ -24,3 +24,15 @@ def guess_pay_period(filename: str | Path) -> int | None:
             if 1 <= month <= 12:
                 return month
     return None
+
+
+def parse_pay_period(text: str) -> int | None:
+    """담당자가 입력한 귀속월을 숫자로 바꾼다. 1~12가 아니면 None.
+
+    예: "10" → 10, " 3월 " → 3, "13" → None, "" → None
+    """
+    digits = text.strip().removesuffix("월").strip()
+    if not digits.isdecimal():
+        return None
+    month = int(digits)
+    return month if 1 <= month <= 12 else None

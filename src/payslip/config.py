@@ -4,12 +4,19 @@
 # 예: "10월 급여명세서(김민지).pdf"
 PDF_FILENAME_TEMPLATE = "{month}월 급여명세서({name}).pdf"
 
+# 결과 PDF를 모아 둘 폴더 이름. 담당자가 고른 위치 아래에 만든다.
+# 예: "10월 급여명세서"
+OUTPUT_DIRNAME_TEMPLATE = "{month}월 급여명세서"
+
 # Windows 파일명에 쓸 수 없는 문자. 파일명을 만들 때 제거한다.
 FORBIDDEN_FILENAME_CHARS = '\\/:*?"<>|'
 
 # 직원이 아닌 시트로 보고 미리보기에서 기본으로 제외할 시트 이름.
 # 실제 급여대장을 확인한 뒤 조정한다.
 EXCLUDED_SHEET_NAMES = frozenset({"요약", "합계", "직원명부"})
+
+# 시트 이름에 이 낱말이 들어가면 급여대장 안의 명부 시트로 보고 기본 선택한다.
+ROSTER_SHEET_KEYWORDS = ("명부", "명단")
 
 # 주민번호 명부의 헤더로 인식할 이름. 공백은 무시하고 비교한다.
 ROSTER_NAME_HEADERS = frozenset({"이름", "성명", "직원명", "사원명"})

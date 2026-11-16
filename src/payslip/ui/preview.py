@@ -1,1 +1,150 @@
-"""② 미리보기 화면: 직원 시트 수, 매칭 결과, 누락 직원, 제외할 시트 체크박스."""
+"""② 미리보기 화면: 일치한 직원 목록(만들 직원 선택), 확인이 필요한 직원, 귀속월, 저장 위치."""
+
+import tkinter as tk
+from collections.abc import Callable
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from payslip.core.naming import make_output_dirname
+from payslip.core.period import parse_pay_period
+from payslip.core.pipeline import Preview
+from payslip.core.roster import MatchedEmployee
+from payslip.ui.messages import format_preview_summary, format_problem_lines
+
+# 생성 시작에 넘길 값: (만들 직원 목록, 귀속월, 결과 폴더)
+GenerateHandler = Callable[[list[MatchedEmployee], int, Path], None]
+
+
+class PreviewFrame(ttk.Frame):
+    """build_preview 결과를 보여 주고, 담당자가 확인한 뒤 생성을 시작한다."""
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        preview: Preview,
+        on_back: Callable[[], None],
+        on_generate: GenerateHandler,
+    ) -> None:
+        super().__init__(master, padding=24)
+        self._preview = preview
+        self._on_generate = on_generate
+        self._employees = list(preview.roster_match.matched)
+        self._base_dir = preview.workbook_path.parent
+
+        guessed = preview.pay_period
+        self._pay_period_text = tk.StringVar(value=str(guessed) if guessed else "")
+        self._output_text = tk.StringVar()
+
+        ttk.Label(self, text=preview.workbook_path.name, style="Title.TLabel").pack(anchor="w")
+        ttk.Label(self, text=format_preview_summary(preview)).pack(anchor="w", pady=(4, 12))
+
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(0, weight=1)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
+
+        employee_box = ttk.LabelFrame(
+            body, text="만들 직원 (선택 해제하면 빼고 만듭니다)", padding=8
+        )
+        employee_box.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self._employee_list = tk.Listbox(
+            employee_box, selectmode="multiple", exportselection=False, height=12
+        )
+        for employee in self._employees:
+            self._employee_list.insert("end", employee.sheet_name)
+        self._employee_list.selection_set(0, "end")
+        _add_scrollbar(employee_box, self._employee_list)
+
+        problem_box = ttk.LabelFrame(body, text="확인이 필요한 항목", padding=8)
+        problem_box.grid(row=0, column=1, sticky="nsew")
+        problem_lines = format_problem_lines(preview) or ["없습니다."]
+        problem_text = tk.Text(problem_box, height=12, wrap="word", relief="flat")
+        problem_text.insert("1.0", "\n".join(problem_lines))
+        problem_text.configure(state="disabled")
+        _add_scrollbar(problem_box, problem_text)
+
+        options = ttk.Frame(self)
+        options.pack(fill="x", pady=(16, 0))
+        ttk.Label(options, text="귀속월").grid(row=0, column=0, sticky="w")
+        period_spinbox = ttk.Spinbox(
+            options,
+            from_=1,
+            to=12,
+            width=4,
+            textvariable=self._pay_period_text,
+            command=self._refresh_output_text,
+        )
+        period_spinbox.grid(row=0, column=1, sticky="w", padx=(8, 4))
+        period_spinbox.bind("<KeyRelease>", lambda _event: self._refresh_output_text())
+        ttk.Label(options, text="월").grid(row=0, column=2, sticky="w")
+        if guessed is None:
+            ttk.Label(
+                options, text="파일명에서 귀속월을 찾지 못했습니다. 직접 입력해 주세요."
+            ).grid(row=0, column=3, sticky="w", padx=(12, 0))
+
+        ttk.Label(options, text="저장 위치").grid(row=1, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(options, textvariable=self._output_text, wraplength=420).grid(
+            row=1, column=1, columnspan=3, sticky="w", padx=(8, 0), pady=(8, 0)
+        )
+        ttk.Button(options, text="바꾸기…", command=self._choose_base_dir).grid(
+            row=1, column=4, sticky="e", pady=(8, 0)
+        )
+        options.columnconfigure(3, weight=1)
+
+        buttons = ttk.Frame(self)
+        buttons.pack(fill="x", pady=(20, 0))
+        ttk.Button(buttons, text="‹ 이전", command=on_back).pack(side="left")
+        ttk.Button(buttons, text="PDF 만들기", command=self._start).pack(side="right")
+        self._refresh_output_text()
+
+    @property
+    def workbook_path(self) -> Path:
+        return self._preview.workbook_path
+
+    def _output_dir(self) -> Path | None:
+        pay_period = parse_pay_period(self._pay_period_text.get())
+        if pay_period is None:
+            return None
+        return self._base_dir / make_output_dirname(pay_period)
+
+    def _refresh_output_text(self) -> None:
+        output_dir = self._output_dir()
+        self._output_text.set(str(output_dir) if output_dir else "귀속월을 먼저 입력해 주세요.")
+
+    def _choose_base_dir(self) -> None:
+        selected = filedialog.askdirectory(
+            parent=self, title="결과를 저장할 위치", initialdir=self._base_dir
+        )
+        if selected:
+            self._base_dir = Path(selected)
+            self._refresh_output_text()
+
+    def _start(self) -> None:
+        pay_period = parse_pay_period(self._pay_period_text.get())
+        output_dir = self._output_dir()
+        if pay_period is None or output_dir is None:
+            messagebox.showwarning(
+                "귀속월 확인", "귀속월을 1~12 사이 숫자로 입력해 주세요.", parent=self
+            )
+            return
+        selected = [self._employees[index] for index in self._employee_list.curselection()]
+        if not selected:
+            messagebox.showwarning(
+                "직원 선택", "PDF를 만들 직원을 한 명 이상 골라 주세요.", parent=self
+            )
+            return
+        if self._preview.roster_match.has_problems and not messagebox.askyesno(
+            "확인이 필요한 직원이 있습니다",
+            "명부와 일치하지 않은 직원은 빼고 만듭니다. 계속할까요?",
+            parent=self,
+        ):
+            return
+        self._on_generate(selected, pay_period, output_dir)
+
+
+def _add_scrollbar(container: ttk.Frame | ttk.LabelFrame, widget: tk.Listbox | tk.Text) -> None:
+    scrollbar = ttk.Scrollbar(container, orient="vertical", command=widget.yview)
+    widget.configure(yscrollcommand=scrollbar.set)
+    widget.pack(side="left", fill="both", expand=True)
+    scrollbar.pack(side="right", fill="y")
