@@ -137,3 +137,18 @@ def test_generate_payslips_invalid_month_reports_every_employee(tmp_path):
 
     assert len(report.failed) == 2
     assert all("귀속월" in failure.reason for failure in report.failed)
+
+
+def test_generate_payslips_on_progress_reports_each_employee_then_finish(tmp_path):
+    calls = []
+
+    generate_payslips(
+        tmp_path / "x.xlsx",
+        EMPLOYEES,
+        10,
+        tmp_path / "out",
+        FakeConverter(fail_on={"김철수"}),
+        on_progress=lambda done, total, name: calls.append((done, total, name)),
+    )
+
+    assert calls == [(0, 2, "김철수"), (1, 2, "이영희"), (2, 2, None)]

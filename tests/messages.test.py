@@ -1,0 +1,83 @@
+"""ui/messages.py 테스트. 화면 없이 문구만 확인한다."""
+
+from pathlib import Path
+
+from payslip.core.pipeline import Failure, Preview, Report
+from payslip.core.roster import MatchedEmployee, RosterMatch
+from payslip.core.workbook import SheetSelection
+from payslip.ui.messages import (
+    format_preview_summary,
+    format_problem_lines,
+    format_progress,
+    format_report_summary,
+)
+
+
+def make_preview(
+    matched=("김철수",), missing=(), duplicated=(), invalid=(), excluded=("요약",)
+) -> Preview:
+    employee_sheets = tuple(matched) + tuple(missing) + tuple(duplicated) + tuple(invalid)
+    return Preview(
+        workbook_path=Path("급여대장.xlsx"),
+        sheets=SheetSelection(employee_sheets, tuple(excluded)),
+        roster_match=RosterMatch(
+            tuple(MatchedEmployee(name, "0000001") for name in matched),
+            tuple(missing),
+            tuple(duplicated),
+            tuple(invalid),
+        ),
+        pay_period=10,
+    )
+
+
+def test_format_preview_summary_no_problems_omits_problem_count():
+    summary = format_preview_summary(make_preview(matched=("김철수", "이영희")))
+
+    assert summary == "직원 시트 2개 · 명부와 일치 2명"
+
+
+def test_format_preview_summary_with_problems_shows_problem_count():
+    preview = make_preview(missing=("박민수",), duplicated=("최지우",), invalid=("정우성",))
+
+    assert format_preview_summary(preview).endswith("확인 필요 3명")
+
+
+def test_format_problem_lines_each_problem_has_reason():
+    preview = make_preview(missing=("박민수",), duplicated=("최지우",), invalid=("정우성",))
+
+    assert format_problem_lines(preview) == [
+        "명부에 없음: 박민수",
+        "명부에 같은 이름이 여러 명: 최지우",
+        "주민번호 형식 확인 필요: 정우성",
+        "직원이 아니라서 제외한 시트: 요약",
+    ]
+
+
+def test_format_problem_lines_nothing_to_report_returns_empty():
+    assert format_problem_lines(make_preview(excluded=())) == []
+
+
+def test_format_problem_lines_never_contains_password():
+    lines = format_problem_lines(make_preview(missing=("박민수",)))
+
+    assert not any("0000001" in line for line in lines)
+
+
+def test_format_progress_running_shows_position_and_name():
+    assert format_progress(0, 3, "김철수") == "1/3  김철수 급여명세서를 만드는 중…"
+
+
+def test_format_progress_finished_shows_total():
+    assert format_progress(3, 3, None) == "3명 모두 처리했습니다."
+
+
+def test_format_report_summary_with_failures_shows_both_counts():
+    report = Report((Path("a.pdf"),), (Failure("박민수", "이유"),))
+
+    assert format_report_summary(report) == (
+        "1명의 급여명세서를 만들었습니다.  1명은 만들지 못했습니다."
+    )
+
+
+def test_format_report_summary_all_succeeded_shows_success_only():
+    assert format_report_summary(Report((Path("a.pdf"),), ())) == "1명의 급여명세서를 만들었습니다."

@@ -2,7 +2,7 @@
 
 import pytest
 
-from payslip.core.naming import clean_filename_part, make_payslip_filename
+from payslip.core.naming import clean_filename_part, make_output_dirname, make_payslip_filename
 
 
 def test_make_payslip_filename_month_and_name_returns_template_format():
@@ -31,3 +31,13 @@ def test_make_payslip_filename_empty_name_raises_value_error(name):
 )
 def test_clean_filename_part_various_inputs_returns_safe_text(text, expected):
     assert clean_filename_part(text) == expected
+
+
+def test_make_output_dirname_month_returns_template_format():
+    assert make_output_dirname(10) == "10월 급여명세서"
+
+
+@pytest.mark.parametrize("month", [0, 13])
+def test_make_output_dirname_invalid_month_raises_value_error(month):
+    with pytest.raises(ValueError, match="귀속월"):
+        make_output_dirname(month)

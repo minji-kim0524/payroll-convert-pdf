@@ -6,6 +6,7 @@ from make_fixtures import create_payroll_workbook
 from payslip.core.workbook import (
     WorkbookOpenError,
     classify_sheets,
+    guess_roster_sheet,
     is_employee_sheet,
     load_sheet_names,
 )
@@ -52,3 +53,15 @@ def test_classify_sheets_custom_excluded_names_uses_given_names():
 
     assert result.employee_sheets == ("김철수",)
     assert result.excluded_sheets == ("명단",)
+
+
+@pytest.mark.parametrize(
+    ("sheet_names", "expected"),
+    [
+        (["요약", "김철수", "직원명부"], "직원명부"),
+        (["명단", "김철수"], "명단"),
+        (["김철수"], None),
+    ],
+)
+def test_guess_roster_sheet_keyword_in_name_returns_first_match(sheet_names, expected):
+    assert guess_roster_sheet(sheet_names) == expected
