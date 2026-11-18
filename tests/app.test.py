@@ -3,6 +3,7 @@
 화면을 띄울 수 없는 환경(디스플레이 없는 서버 등)에서는 건너뛴다.
 """
 
+import gc
 import time
 import tkinter as tk
 
@@ -28,8 +29,14 @@ def root():
     except tk.TclError:
         pytest.skip("화면을 띄울 수 없는 환경입니다.")
     window.withdraw()
+    # 테스트는 mainloop 없이 update()로 화면을 돌린다. 이때 생성 스레드에서 가비지 수집이 일어나
+    # 지워진 화면의 tkinter 변수를 정리하면, 그 스레드가 화면 스레드를 기다리며 몇 초씩 멈춘다.
+    # 그래서 테스트 동안에는 자동 가비지 수집을 끄고, 끝난 뒤 화면 스레드에서 정리한다.
+    gc.disable()
     yield window
     window.destroy()
+    gc.enable()
+    gc.collect()
 
 
 def wait_until(root, condition, timeout=5.0):

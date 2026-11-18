@@ -1,0 +1,305 @@
+"""converters/libreoffice.py 테스트.
+
+시트만 남긴 복사본 만들기와 명령 실행 흐름은 가짜 soffice로 확인한다.
+실제 LibreOffice 변환은 LibreOffice가 설치된 PC에서만 돌고, 없으면 건너뛴다.
+"""
+
+import subprocess
+import zipfile
+from pathlib import Path
+
+import pytest
+from make_fixtures import create_payroll_workbook, write_blank_pdf
+from openpyxl import load_workbook
+from pypdf import PdfReader
+
+from payslip import config
+from payslip.converters import libreoffice
+from payslip.converters.base import ConversionError
+from payslip.converters.libreoffice import (
+    LibreOfficeConverter,
+    find_soffice,
+    write_single_sheet_workbook,
+)
+
+SHEETS = ("요약", "김철수", "이영희", "박민수")
+
+
+def _sheet_states(path: Path) -> dict[str, str]:
+    workbook = load_workbook(path)
+    return {sheet.title: sheet.sheet_state for sheet in workbook.worksheets}
+
+
+@pytest.fixture
+def payroll(tmp_path) -> Path:
+    return create_payroll_workbook(tmp_path / "급여대장.xlsx")
+
+
+# ── write_single_sheet_workbook ──────────────────
+
+
+def test_write_single_sheet_workbook_target_sheet_only_visible(payroll, tmp_path):
+    copy = tmp_path / "copy.xlsx"
+
+    write_single_sheet_workbook(payroll, "이영희", copy)
+
+    assert _sheet_states(copy) == {
+        "요약": "hidden",
+        "김철수": "hidden",
+        "이영희": "visible",
+        "박민수": "hidden",
+    }
+    assert load_workbook(copy).active.title == "이영희"
+
+
+def test_write_single_sheet_workbook_keeps_sheet_contents(payroll, tmp_path):
+    copy = tmp_path / "copy.xlsx"
+
+    write_single_sheet_workbook(payroll, "김철수", copy)
+
+    sheet = load_workbook(copy)["김철수"]
+    assert (sheet["A2"].value, sheet["B3"].value) == ("김철수", 3_000_000)
+
+
+def test_write_single_sheet_workbook_result_is_valid_zip(payroll, tmp_path):
+    copy = tmp_path / "copy.xlsx"
+
+    write_single_sheet_workbook(payroll, "김철수", copy)
+
+    with zipfile.ZipFile(copy) as archive:
+        assert archive.testzip() is None
+
+
+def test_write_single_sheet_workbook_leaves_original_unchanged(payroll, tmp_path):
+    before = payroll.read_bytes()
+
+    write_single_sheet_workbook(payroll, "김철수", tmp_path / "copy.xlsx")
+
+    assert payroll.read_bytes() == before
+    assert set(_sheet_states(payroll).values()) == {"visible"}
+
+
+def test_write_single_sheet_workbook_hidden_target_becomes_visible(tmp_path):
+    path = create_payroll_workbook(tmp_path / "급여대장.xlsx")
+    workbook = load_workbook(path)
+    workbook["박민수"].sheet_state = "hidden"
+    workbook.save(path)
+    copy = tmp_path / "copy.xlsx"
+
+    write_single_sheet_workbook(path, "박민수", copy)
+
+    assert _sheet_states(copy)["박민수"] == "visible"
+    assert _sheet_states(copy)["김철수"] == "hidden"
+
+
+def test_write_single_sheet_workbook_special_characters_in_name_found(tmp_path):
+    path = create_payroll_workbook(
+        tmp_path / "급여대장.xlsx", employee_names=["R&D 김철수", "<인턴> 이영희"]
+    )
+    copy = tmp_path / "copy.xlsx"
+
+    write_single_sheet_workbook(path, "<인턴> 이영희", copy)
+
+    assert _sheet_states(copy)["<인턴> 이영희"] == "visible"
+    assert _sheet_states(copy)["R&D 김철수"] == "hidden"
+
+
+def test_write_single_sheet_workbook_missing_sheet_raises_and_leaves_no_file(payroll, tmp_path):
+    copy = tmp_path / "copy.xlsx"
+
+    with pytest.raises(ConversionError, match="없는직원"):
+        write_single_sheet_workbook(payroll, "없는직원", copy)
+    assert not copy.exists()
+
+
+def test_write_single_sheet_workbook_not_xlsx_raises(tmp_path):
+    fake = tmp_path / "급여대장.xls"
+    fake.write_bytes(b"not a zip file")
+
+    with pytest.raises(ConversionError, match=".xlsx"):
+        write_single_sheet_workbook(fake, "김철수", tmp_path / "copy.xls")
+
+
+# ── find_soffice ─────────────────────────────────
+
+
+def test_find_soffice_on_path_returns_it(monkeypatch):
+    monkeypatch.setattr(libreoffice.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    assert find_soffice() == Path("/usr/bin/soffice")
+
+
+def test_find_soffice_install_path_used_when_not_on_path(monkeypatch, tmp_path):
+    installed = tmp_path / "soffice"
+    installed.touch()
+    monkeypatch.setattr(libreoffice.shutil, "which", lambda name: None)
+    monkeypatch.setattr(config, "LIBREOFFICE_INSTALL_PATHS", ("/없는/경로/soffice", str(installed)))
+
+    assert find_soffice() == installed
+
+
+def test_find_soffice_nowhere_returns_none(monkeypatch):
+    monkeypatch.setattr(libreoffice.shutil, "which", lambda name: None)
+    monkeypatch.setattr(config, "LIBREOFFICE_INSTALL_PATHS", ())
+
+    assert find_soffice() is None
+
+
+# ── LibreOfficeConverter.convert (가짜 soffice) ──
+
+
+class FakeSoffice:
+    """subprocess.run 대신 불린다. 받은 명령을 기록하고, 정상이면 PDF를 만든다."""
+
+    def __init__(
+        self, returncode: int = 0, writes_pdf: bool = True, error: Exception | None = None
+    ):
+        self.returncode = returncode
+        self.writes_pdf = writes_pdf
+        self.error = error
+        self.commands: list[list[str]] = []
+        self.environments: list[dict[str, str] | None] = []
+        self.visible_sheets: list[list[str]] = []
+
+    def __call__(self, command, **kwargs):
+        self.commands.append(command)
+        self.environments.append(kwargs.get("env"))
+        if self.error:
+            raise self.error
+        source = Path(command[-1])
+        output_dir = Path(command[command.index("--outdir") + 1])
+        states = _sheet_states(source)
+        self.visible_sheets.append([name for name, state in states.items() if state == "visible"])
+        if self.writes_pdf:
+            write_blank_pdf(output_dir / f"{source.stem}.pdf")
+        return subprocess.CompletedProcess(command, self.returncode, b"", b"")
+
+
+@pytest.fixture
+def fake_soffice(monkeypatch) -> FakeSoffice:
+    fake = FakeSoffice()
+    monkeypatch.setattr(libreoffice.subprocess, "run", fake)
+    return fake
+
+
+def test_convert_runs_headless_with_only_target_sheet(payroll, tmp_path, fake_soffice):
+    output = tmp_path / "out.pdf"
+
+    LibreOfficeConverter(soffice_path=Path("/fake/soffice")).convert(payroll, "이영희", output)
+
+    command = fake_soffice.commands[0]
+    assert command[0] == "/fake/soffice"
+    assert "--headless" in command
+    assert command[command.index("--convert-to") + 1] == "pdf"
+    assert any(part.startswith("-env:UserInstallation=file://") for part in command)
+    assert fake_soffice.visible_sheets == [["이영희"]]
+    assert len(PdfReader(output).pages) == 1
+
+
+def test_convert_removes_temporary_copy(payroll, tmp_path, fake_soffice):
+    LibreOfficeConverter(soffice_path=Path("/fake/soffice")).convert(
+        payroll, "김철수", tmp_path / "out.pdf"
+    )
+
+    work_dir = Path(fake_soffice.commands[0][-1]).parent
+    assert not work_dir.exists()
+
+
+def test_convert_reuses_profile_between_calls(payroll, tmp_path, fake_soffice):
+    converter = LibreOfficeConverter(soffice_path=Path("/fake/soffice"))
+
+    converter.convert(payroll, "김철수", tmp_path / "a.pdf")
+    converter.convert(payroll, "이영희", tmp_path / "b.pdf")
+
+    profiles = {
+        part for command in fake_soffice.commands for part in command if part.startswith("-env:")
+    }
+    assert len(profiles) == 1
+
+
+def test_convert_on_mac_passes_font_folders_to_libreoffice(
+    payroll, tmp_path, fake_soffice, monkeypatch
+):
+    monkeypatch.setattr(libreoffice.sys, "platform", "darwin")
+    monkeypatch.delenv("FONTCONFIG_FILE", raising=False)
+
+    converter = LibreOfficeConverter(soffice_path=Path("/fake/soffice"))  # 설정 폴더를 유지한다
+
+    converter.convert(payroll, "김철수", tmp_path / "out.pdf")
+
+    fonts_conf = Path(fake_soffice.environments[0]["FONTCONFIG_FILE"]).read_text(encoding="utf-8")
+    assert "<dir>/System/Library/Fonts</dir>" in fonts_conf
+    assert "<cachedir>" in fonts_conf
+
+
+def test_convert_not_on_mac_keeps_environment(payroll, tmp_path, fake_soffice, monkeypatch):
+    monkeypatch.setattr(libreoffice.sys, "platform", "linux")
+
+    LibreOfficeConverter(soffice_path=Path("/fake/soffice")).convert(
+        payroll, "김철수", tmp_path / "out.pdf"
+    )
+
+    assert fake_soffice.environments == [None]
+
+
+def test_convert_soffice_missing_raises_install_guide(payroll, tmp_path, monkeypatch):
+    monkeypatch.setattr(libreoffice, "find_soffice", lambda: None)
+
+    with pytest.raises(ConversionError, match="설치"):
+        LibreOfficeConverter().convert(payroll, "김철수", tmp_path / "out.pdf")
+
+
+def test_convert_nonzero_exit_raises_with_code(payroll, tmp_path, monkeypatch):
+    output = tmp_path / "out.pdf"
+    monkeypatch.setattr(libreoffice.subprocess, "run", FakeSoffice(returncode=1, writes_pdf=False))
+
+    with pytest.raises(ConversionError, match="종료 코드 1"):
+        LibreOfficeConverter(soffice_path=Path("/fake/soffice")).convert(payroll, "김철수", output)
+    assert not output.exists()
+
+
+def test_convert_no_pdf_produced_raises(payroll, tmp_path, monkeypatch):
+    monkeypatch.setattr(libreoffice.subprocess, "run", FakeSoffice(writes_pdf=False))
+
+    with pytest.raises(ConversionError, match="PDF 파일을 만들지"):
+        LibreOfficeConverter(soffice_path=Path("/fake/soffice")).convert(
+            payroll, "김철수", tmp_path / "out.pdf"
+        )
+
+
+def test_convert_timeout_raises_with_seconds(payroll, tmp_path, monkeypatch):
+    timeout = subprocess.TimeoutExpired(cmd="soffice", timeout=5)
+    monkeypatch.setattr(libreoffice.subprocess, "run", FakeSoffice(error=timeout))
+
+    with pytest.raises(ConversionError, match="5초"):
+        LibreOfficeConverter(soffice_path=Path("/fake/soffice"), timeout_seconds=5).convert(
+            payroll, "김철수", tmp_path / "out.pdf"
+        )
+
+
+def test_convert_cannot_start_soffice_raises(payroll, tmp_path, monkeypatch):
+    monkeypatch.setattr(libreoffice.subprocess, "run", FakeSoffice(error=PermissionError()))
+
+    with pytest.raises(ConversionError, match="실행하지 못했습니다"):
+        LibreOfficeConverter(soffice_path=Path("/fake/soffice")).convert(
+            payroll, "김철수", tmp_path / "out.pdf"
+        )
+
+
+# ── 실제 LibreOffice (설치된 PC에서만) ────────────
+
+requires_libreoffice = pytest.mark.skipif(
+    find_soffice() is None, reason="LibreOffice가 설치되어 있지 않습니다."
+)
+
+
+@requires_libreoffice
+def test_convert_real_libreoffice_exports_only_target_sheet(payroll, tmp_path):
+    output = tmp_path / "out.pdf"
+
+    LibreOfficeConverter().convert(payroll, "이영희", output)
+
+    text = "".join(page.extract_text() for page in PdfReader(output).pages)
+    assert "이영희" in text
+    assert "김철수" not in text
+    assert "요약" not in text
