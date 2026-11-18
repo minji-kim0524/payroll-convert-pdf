@@ -27,3 +27,17 @@ ROSTER_HEADER_SEARCH_ROWS = 10
 
 # PDF 암호화 방식. 생략하면 pypdf가 안전하지 않은 RC4를 쓰므로 반드시 명시한다.
 PDF_ENCRYPTION_ALGORITHM = "AES-256"
+
+# LibreOffice 실행 파일(soffice)을 찾을 위치. PATH에 없으면 아래 경로를 차례로 확인한다.
+LIBREOFFICE_COMMAND_NAMES = ("soffice", "libreoffice")
+LIBREOFFICE_INSTALL_PATHS = (
+    "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+    "C:/Program Files/LibreOffice/program/soffice.exe",
+    "C:/Program Files (x86)/LibreOffice/program/soffice.exe",
+)
+
+# Mac에서 LibreOffice가 한글 글꼴을 찾을 폴더. (화면 없이 실행하면 이 폴더들을 스스로 보지 않는다)
+MACOS_FONT_DIRS = ("/System/Library/Fonts", "/Library/Fonts", "~/Library/Fonts")
+
+# 시트 하나를 PDF로 바꿀 때 기다릴 최대 시간(초). 넘으면 그 직원은 실패로 처리한다.
+LIBREOFFICE_TIMEOUT_SECONDS = 120
