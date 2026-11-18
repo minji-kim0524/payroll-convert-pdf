@@ -71,6 +71,10 @@ class LibreOfficeConverter:
                 raise ConversionError("LibreOffice가 PDF 파일을 만들지 않았습니다.")
             shutil.move(produced, output_path)
 
+    def close(self) -> None:
+        """이 변환기만 쓰던 LibreOffice 설정 폴더를 지운다."""
+        self._settings_dir.cleanup()
+
     def _run_soffice(self, source: Path, output_dir: Path) -> None:
         command = [
             str(self._soffice_path),

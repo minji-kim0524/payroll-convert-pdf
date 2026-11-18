@@ -90,15 +90,21 @@ class App:
         self._show(self._progress_frame)
 
         def work() -> None:
+            # 변환기는 이 스레드에서 만들고 이 스레드에서 닫는다.
+            # (Excel 조작은 Excel을 띄운 스레드에서만 할 수 있다)
             try:
-                report = generate_payslips(
-                    workbook_path,
-                    employees,
-                    pay_period,
-                    output_dir,
-                    self._converter_factory(),
-                    on_progress=lambda *args: self._events.put(("progress", *args)),
-                )
+                converter = self._converter_factory()
+                try:
+                    report = generate_payslips(
+                        workbook_path,
+                        employees,
+                        pay_period,
+                        output_dir,
+                        converter,
+                        on_progress=lambda *args: self._events.put(("progress", *args)),
+                    )
+                finally:
+                    converter.close()
             except Exception as error:  # 화면이 멈추지 않도록 모든 오류를 화면 스레드로 넘긴다
                 self._events.put(("error", type(error).__name__))
             else:

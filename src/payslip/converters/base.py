@@ -17,3 +17,7 @@ class PdfConverter(Protocol):
     def convert(self, workbook_path: Path, sheet_name: str, output_path: Path) -> None:
         """workbook_path의 sheet_name 시트를 output_path에 암호화 전 PDF로 저장한다."""
         ...
+
+    def close(self) -> None:
+        """변환에 쓴 프로그램(Excel 등)과 임시 폴더를 정리한다. 여러 번 불러도 된다."""
+        ...
