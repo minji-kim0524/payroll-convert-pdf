@@ -242,6 +242,19 @@ def test_convert_not_on_mac_keeps_environment(payroll, tmp_path, fake_soffice, m
     assert fake_soffice.environments == [None]
 
 
+def test_close_removes_settings_folder(payroll, tmp_path, fake_soffice, monkeypatch):
+    monkeypatch.setattr(libreoffice.sys, "platform", "darwin")
+    monkeypatch.delenv("FONTCONFIG_FILE", raising=False)
+    converter = LibreOfficeConverter(soffice_path=Path("/fake/soffice"))
+    converter.convert(payroll, "김철수", tmp_path / "out.pdf")
+    settings_dir = Path(fake_soffice.environments[0]["FONTCONFIG_FILE"]).parent
+
+    converter.close()
+    converter.close()
+
+    assert not settings_dir.exists()
+
+
 def test_convert_soffice_missing_raises_install_guide(payroll, tmp_path, monkeypatch):
     monkeypatch.setattr(libreoffice, "find_soffice", lambda: None)
 

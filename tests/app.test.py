@@ -18,8 +18,17 @@ from payslip.ui.result import ResultFrame
 
 
 class BlankPdfConverter:
+    created: list["BlankPdfConverter"] = []
+
+    def __init__(self):
+        self.closed = False
+        BlankPdfConverter.created.append(self)
+
     def convert(self, workbook_path, sheet_name, output_path):
         write_blank_pdf(output_path)
+
+    def close(self):
+        self.closed = True
 
 
 @pytest.fixture
@@ -68,3 +77,4 @@ def test_app_full_flow_creates_payslips_and_shows_result(root, tmp_path):
     wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
 
     assert [path.name for path in output_dir.iterdir()] == ["10월 급여명세서(김철수).pdf"]
+    assert BlankPdfConverter.created[-1].closed
