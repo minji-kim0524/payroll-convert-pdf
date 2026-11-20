@@ -268,7 +268,7 @@ def test_start_excel_application_excel_missing_raises_install_guide(monkeypatch)
     com = FakeComModules(None, fail_dispatch=True)
     com.install(monkeypatch)
 
-    with pytest.raises(ConversionError, match="Excel이 설치"):
+    with pytest.raises(ConversionError, match="LibreOffice가 설치"):
         excel_com._start_excel_application()
     assert com.uninitialize_count == 1
 
@@ -290,3 +290,65 @@ def test_close_default_converter_ends_com(monkeypatch, excel, tmp_path):
 
     assert (com.initialize_count, com.uninitialize_count) == (1, 1)
     assert excel.quit_count == 1
+
+
+# ── is_excel_installed ───────────────────────────
+
+
+class FakeRegistryKey:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+
+def install_fake_winreg(monkeypatch, registered_keys: set[str]) -> list[str]:
+    """winreg 대신 쓸 가짜 모듈을 넣고, 열어 본 레지스트리 경로를 돌려준다."""
+    opened: list[str] = []
+
+    def open_key(root, path):
+        opened.append(path)
+        if path not in registered_keys:
+            raise FileNotFoundError(path)
+        return FakeRegistryKey()
+
+    winreg = types.ModuleType("winreg")
+    winreg.HKEY_CLASSES_ROOT = "HKEY_CLASSES_ROOT"
+    winreg.OpenKey = open_key
+    monkeypatch.setitem(sys.modules, "winreg", winreg)
+    return opened
+
+
+@pytest.fixture
+def windows_with_pywin32(monkeypatch):
+    monkeypatch.setattr(excel_com.sys, "platform", "win32")
+    monkeypatch.setattr(excel_com.importlib.util, "find_spec", lambda name: object())
+
+
+def test_is_excel_installed_registered_excel_returns_true(monkeypatch, windows_with_pywin32):
+    opened = install_fake_winreg(monkeypatch, {"Excel.Application\\CLSID"})
+
+    assert excel_com.is_excel_installed() is True
+    assert opened == ["Excel.Application\\CLSID"]
+
+
+def test_is_excel_installed_not_registered_returns_false(monkeypatch, windows_with_pywin32):
+    install_fake_winreg(monkeypatch, set())
+
+    assert excel_com.is_excel_installed() is False
+
+
+def test_is_excel_installed_without_pywin32_returns_false(monkeypatch):
+    monkeypatch.setattr(excel_com.sys, "platform", "win32")
+    monkeypatch.setattr(excel_com.importlib.util, "find_spec", lambda name: None)
+    opened = install_fake_winreg(monkeypatch, {"Excel.Application\\CLSID"})
+
+    assert excel_com.is_excel_installed() is False
+    assert opened == []
+
+
+def test_is_excel_installed_not_windows_returns_false(monkeypatch):
+    monkeypatch.setattr(excel_com.sys, "platform", "darwin")
+
+    assert excel_com.is_excel_installed() is False
