@@ -8,6 +8,8 @@ Excel 조작(COM)은 Excel을 띄운 스레드에서만 할 수 있다. 그래�
 변환기를 만든 스레드(화면의 생성 스레드)에서 부른다.
 """
 
+import importlib.util
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,7 @@ _XL_QUALITY_STANDARD = 0  # XlFixedFormatQuality.xlQualityStandard
 _XL_SHEET_VISIBLE = -1  # XlSheetVisibility.xlSheetVisible
 _MSO_AUTOMATION_SECURITY_FORCE_DISABLE = 3  # 급여대장 안의 매크로를 실행하지 않는다
 _XL_UPDATE_LINKS_NEVER = 0  # 다른 파일과의 연결을 새로 고치지 않는다
+_EXCEL_PROGRAM_ID = "Excel.Application"
 
 # Excel 프로그램 객체를 띄워 돌려주는 함수. 테스트에서는 가짜 Excel로 바꿔 끼운다.
 ExcelStarter = Callable[[], Any]
@@ -102,6 +105,22 @@ class ExcelConverter:
         return self._workbook
 
 
+def is_excel_installed() -> bool:
+    """Excel을 띄우지 않고, 이 PC에서 Excel 변환기를 쓸 수 있는지 확인한다.
+
+    Windows이고, pywin32가 설치되어 있고, Excel이 COM 프로그램으로 등록되어 있어야 한다.
+    """
+    if sys.platform != "win32" or importlib.util.find_spec("win32com") is None:
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, rf"{_EXCEL_PROGRAM_ID}\CLSID"):
+            return True
+    except OSError:
+        return False
+
+
 def _find_sheet(workbook: Any, sheet_name: str) -> Any:
     for sheet in workbook.Worksheets:
         if sheet.Name == sheet_name:
@@ -121,11 +140,12 @@ def _start_excel_application() -> Any:
 
     pythoncom.CoInitialize()
     try:
-        excel = win32com.client.DispatchEx("Excel.Application")
+        excel = win32com.client.DispatchEx(_EXCEL_PROGRAM_ID)
     except Exception as error:
         pythoncom.CoUninitialize()
         raise ConversionError(
-            "Microsoft Excel을 실행하지 못했습니다. Excel이 설치되어 있는지 확인해 주세요."
+            "Microsoft Excel을 실행하지 못했습니다. "
+            "Excel 또는 LibreOffice가 설치되어 있는지 확인해 주세요."
         ) from error
     excel.Visible = False
     excel.DisplayAlerts = False
