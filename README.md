@@ -60,6 +60,20 @@ python -m payslip
 
 > `No module named payslip`이 나오면 가상환경이 켜지지 않은 것입니다. `source .venv/bin/activate`를 먼저 실행하거나 `.venv/bin/python -m payslip`으로 실행하세요.
 
+## Windows 실행 파일 만들기
+
+담당자 PC에 Python 없이 쓰려면, 개발용 Windows PC에서 실행 파일(`.exe`) 하나로 묶습니다.
+
+```powershell
+scripts\build_exe.bat
+```
+
+- 패키지 설치 → 테스트 → PyInstaller 빌드를 차례로 하고, 테스트가 실패하면 만들지 않습니다.
+- 결과: `dist\PayslipPDF.exe` 한 파일. 이 파일만 담당자 PC에 복사하면 됩니다.
+- 담당자 PC에는 Excel(또는 LibreOffice)이 따로 설치되어 있어야 합니다.
+- 서명하지 않은 실행 파일이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜰 수 있습니다. "추가 정보" → "실행"을 누릅니다.
+- 실행 파일 하나로 묶은 프로그램은 켤 때 임시 폴더에 풀리느라 몇 초 걸립니다.
+
 ## 사용 방법
 
 1. **파일 선택** — 급여대장(`.xlsx`, `.xlsm`)을 고르고, 주민번호 명부 위치를 고릅니다.
@@ -137,6 +151,7 @@ src/payslip/
 ├── converters/  # 시트 → PDF 변환: Excel(Windows), LibreOffice
 └── ui/          # Tkinter 화면: 파일 선택 → 미리보기 → 진행 → 완료
 tests/           # pytest 테스트와 가짜 데이터 생성기
+scripts/         # Windows 실행 파일 빌드 스크립트
 docs/            # 기획·검토 문서
 ```
 
@@ -148,4 +163,4 @@ docs/            # 기획·검토 문서
 - LibreOffice로 만든 PDF는 Excel과 모양이 다를 수 있어, 실제 급여대장으로 비교가 필요합니다.
 - 파일 끌어다 놓기는 테스트에서 놓였을 때의 처리만 확인했고, 실제 마우스로 끌어 놓는 동작은 Windows·Mac에서 직접 확인이 필요합니다.
 - 암호가 걸린 급여대장·명부는 열 수 없습니다.
-- Windows용 실행 파일(`.exe`)은 아직 만들지 않았습니다.
+- 실행 파일 빌드 스크립트는 Mac에서 같은 옵션으로만 시험했습니다. Windows에서 만든 `.exe`는 아직 확인하지 않았습니다.
