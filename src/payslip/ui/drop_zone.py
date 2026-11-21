@@ -1,21 +1,34 @@
 """① 급여대장과 주민번호 명부를 고르는 화면.
 
-tkinter에는 파일 끌어다 놓기 기능이 없어 지금은 '찾아보기' 버튼으로만 고른다.
+파일은 '찾아보기' 버튼으로 고르거나, 탐색기·Finder에서 각 칸으로 끌어다 놓는다.
+끌어다 놓기는 tkinterdnd2(tkdnd)가 필요하다. 불러오지 못한 PC에서는 버튼만 쓴다.
 """
 
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from payslip.core.workbook import WorkbookOpenError, guess_roster_sheet, load_sheet_names
 
 EXCEL_FILE_TYPES = [("엑셀 파일", "*.xlsx *.xlsm"), ("모든 파일", "*.*")]
+EXCEL_SUFFIXES = (".xlsx", ".xlsm")
 ROSTER_INSIDE = "inside"
 ROSTER_SEPARATE = "separate"
 
+NO_FILE_TEXT = "선택한 파일이 없습니다."
+NO_FILE_DROP_TEXT = "파일을 여기에 끌어다 놓거나 '찾아보기'를 누르세요."
+WORKBOOK_TITLE = "1. 급여대장"
+ROSTER_TITLE = "2. 주민번호 명부"
+DROP_HERE_SUFFIX = " — 여기에 놓으세요"
+
+# tkdnd가 정한 값
+_DND_FILES = "DND_Files"
+_DND_ACTION_COPY = "copy"
+
 # 다음 단계로 넘길 값: (급여대장 경로, 명부 경로, 명부 시트 이름 또는 None)
 SelectHandler = Callable[[Path, Path, str | None], None]
+DropHandler = Callable[[list[Path]], None]
 
 
 class FileSelectFrame(ttk.Frame):
@@ -27,8 +40,8 @@ class FileSelectFrame(ttk.Frame):
         self._workbook_path: Path | None = None
         self._roster_path: Path | None = None
 
-        self._workbook_text = tk.StringVar(value="선택한 파일이 없습니다.")
-        self._roster_text = tk.StringVar(value="선택한 파일이 없습니다.")
+        self._workbook_text = tk.StringVar(value=NO_FILE_TEXT)
+        self._roster_text = tk.StringVar(value=NO_FILE_TEXT)
         self._roster_location = tk.StringVar(value=ROSTER_INSIDE)
         self._roster_sheet = tk.StringVar()
 
@@ -41,14 +54,14 @@ class FileSelectFrame(ttk.Frame):
             wraplength=560,
         ).pack(anchor="w", pady=(4, 20))
 
-        workbook_box = ttk.LabelFrame(self, text="1. 급여대장", padding=12)
+        workbook_box = ttk.LabelFrame(self, text=WORKBOOK_TITLE, padding=12)
         workbook_box.pack(fill="x")
         ttk.Label(workbook_box, textvariable=self._workbook_text, wraplength=420).pack(
             side="left", fill="x", expand=True
         )
         ttk.Button(workbook_box, text="찾아보기…", command=self._choose_workbook).pack(side="right")
 
-        roster_box = ttk.LabelFrame(self, text="2. 주민번호 명부", padding=12)
+        roster_box = ttk.LabelFrame(self, text=ROSTER_TITLE, padding=12)
         roster_box.pack(fill="x", pady=(16, 0))
         ttk.Radiobutton(
             roster_box,
@@ -76,15 +89,56 @@ class FileSelectFrame(ttk.Frame):
 
         self._next_button = ttk.Button(self, text="다음 ›", command=self._go_next)
         self._next_button.pack(anchor="e", pady=(24, 0))
+
+        self.drop_enabled = enable_file_drop(
+            workbook_box, self.drop_workbook, title=WORKBOOK_TITLE
+        ) and enable_file_drop(roster_box, self.drop_roster, title=ROSTER_TITLE)
+        if self.drop_enabled:
+            self._workbook_text.set(NO_FILE_DROP_TEXT)
+            self._roster_text.set(NO_FILE_DROP_TEXT)
         self._refresh_roster_widgets()
 
+    # ── 찾아보기 버튼 ──
     def _choose_workbook(self) -> None:
         selected = filedialog.askopenfilename(
             parent=self, title="급여대장 선택", filetypes=EXCEL_FILE_TYPES
         )
-        if not selected:
-            return
-        path = Path(selected)
+        if selected:
+            self._set_workbook(Path(selected))
+
+    def _choose_roster(self) -> None:
+        selected = filedialog.askopenfilename(
+            parent=self, title="주민번호 명부 선택", filetypes=EXCEL_FILE_TYPES
+        )
+        if selected:
+            self._set_roster(Path(selected))
+
+    # ── 끌어다 놓기 ──
+    def drop_workbook(self, paths: list[Path]) -> None:
+        """급여대장 칸에 놓인 파일 중 첫 엑셀 파일을 급여대장으로 고른다."""
+        path = self._pick_dropped_excel(paths)
+        if path is not None:
+            self._set_workbook(path)
+
+    def drop_roster(self, paths: list[Path]) -> None:
+        """명부 칸에 놓인 파일 중 첫 엑셀 파일을 별도 명부 파일로 고른다."""
+        path = self._pick_dropped_excel(paths)
+        if path is not None:
+            self._roster_location.set(ROSTER_SEPARATE)
+            self._set_roster(path)
+
+    def _pick_dropped_excel(self, paths: list[Path]) -> Path | None:
+        path = pick_excel_file(paths)
+        if path is None:
+            messagebox.showerror(
+                "엑셀 파일이 아닙니다",
+                ".xlsx 또는 .xlsm 파일을 끌어다 놓아 주세요.",
+                parent=self,
+            )
+        return path
+
+    # ── 선택한 파일 반영 ──
+    def _set_workbook(self, path: Path) -> None:
         try:
             sheet_names = load_sheet_names(path)
         except WorkbookOpenError as error:
@@ -96,14 +150,10 @@ class FileSelectFrame(ttk.Frame):
         self._roster_sheet.set(guess_roster_sheet(sheet_names) or "")
         self._refresh_roster_widgets()
 
-    def _choose_roster(self) -> None:
-        selected = filedialog.askopenfilename(
-            parent=self, title="주민번호 명부 선택", filetypes=EXCEL_FILE_TYPES
-        )
-        if selected:
-            self._roster_path = Path(selected)
-            self._roster_text.set(self._roster_path.name)
-            self._refresh_roster_widgets()
+    def _set_roster(self, path: Path) -> None:
+        self._roster_path = path
+        self._roster_text.set(path.name)
+        self._refresh_roster_widgets()
 
     def _refresh_roster_widgets(self) -> None:
         is_inside = self._roster_location.get() == ROSTER_INSIDE
@@ -125,3 +175,66 @@ class FileSelectFrame(ttk.Frame):
             self._on_next(self._workbook_path, self._workbook_path, self._roster_sheet.get())
         elif self._roster_path is not None:
             self._on_next(self._workbook_path, self._roster_path, None)
+
+
+def pick_excel_file(paths: Iterable[Path]) -> Path | None:
+    """놓인 파일 중 급여대장으로 읽을 수 있는 첫 엑셀 파일. 없으면 None."""
+    for path in paths:
+        if path.suffix.lower() in EXCEL_SUFFIXES:
+            return path
+    return None
+
+
+def parse_dropped_paths(widget: tk.Misc, data: str) -> list[Path]:
+    """tkdnd가 넘긴 파일 목록 문자열을 경로 목록으로 바꾼다.
+
+    공백이 든 경로는 '{C:/급여 자료/10월.xlsx}'처럼 중괄호로 묶여 오므로 Tcl 목록으로 나눈다.
+    """
+    return [Path(item) for item in widget.tk.splitlist(data) if item]
+
+
+def is_file_drop_available(widget: tk.Misc) -> bool:
+    """이 창에 tkdnd가 불러와져 있어 끌어다 놓기를 쓸 수 있는지 확인한다."""
+    try:
+        widget.tk.call("package", "present", "tkdnd")
+    except tk.TclError:
+        return False
+    # tkinterdnd2는 import될 때 일반 위젯(BaseWidget)에 끌어다 놓기 메서드를 붙인다. (루트 창 제외)
+    return hasattr(tk.BaseWidget, "drop_target_register")
+
+
+def enable_file_drop(box: ttk.LabelFrame, on_drop: DropHandler, title: str) -> bool:
+    """box와 그 안의 위젯에 파일을 놓을 수 있게 한다. 쓸 수 없는 환경이면 False.
+
+    파일을 box 위로 끌고 오는 동안에는 제목 끝에 '여기에 놓으세요'를 붙여 알려 준다.
+    """
+    if not is_file_drop_available(box):
+        return False
+
+    def on_enter(_event: object) -> str:
+        box.configure(text=title + DROP_HERE_SUFFIX)
+        return _DND_ACTION_COPY
+
+    def on_leave(_event: object) -> str:
+        box.configure(text=title)
+        return _DND_ACTION_COPY
+
+    def on_files_dropped(event: object) -> str:
+        box.configure(text=title)
+        paths = parse_dropped_paths(box, getattr(event, "data", ""))
+        # 끌어다 놓기가 끝난 뒤에 처리한다.
+        # 놓는 도중에 오류 창을 띄우면 Finder·탐색기가 멈출 수 있다.
+        box.after_idle(lambda: on_drop(paths))
+        return _DND_ACTION_COPY
+
+    for widget in (box, *_descendants(box)):
+        widget.drop_target_register(_DND_FILES)  # type: ignore[attr-defined]
+        widget.dnd_bind("<<DropEnter>>", on_enter)  # type: ignore[attr-defined]
+        widget.dnd_bind("<<DropLeave>>", on_leave)  # type: ignore[attr-defined]
+        widget.dnd_bind("<<Drop>>", on_files_dropped)  # type: ignore[attr-defined]
+    return True
+
+
+def _descendants(widget: tk.Misc) -> list[tk.Misc]:
+    children = widget.winfo_children()
+    return [*children, *(grandchild for child in children for grandchild in _descendants(child))]

@@ -8,6 +8,7 @@ dependencies = [
     "openpyxl>=3.1",
     "pypdf[crypto]>=5.0",                         # [crypto]: AES-256 암호화에 필요
     "pywin32>=306; sys_platform == 'win32'",      # 방안 A: Excel 조작 (Windows 전용)
+    "tkinterdnd2>=0.7",                           # 파일을 창에 끌어다 놓기
 ]
 
 [project.optional-dependencies]

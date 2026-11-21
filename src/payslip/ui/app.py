@@ -146,8 +146,23 @@ class App:
         self._show(ResultFrame(self.root, report, output_dir, on_restart=self.show_file_select))
 
 
+def create_root() -> tk.Tk:
+    """프로그램 창을 만들고, 가능하면 파일 끌어다 놓기(tkdnd)를 켠다.
+
+    tkinterdnd2가 없거나 이 PC에서 tkdnd를 불러오지 못해도 창은 뜬다. ('찾아보기'만 쓸 수 있다)
+    """
+    root = tk.Tk()
+    try:
+        from tkinterdnd2 import TkinterDnD
+
+        TkinterDnD.require(root)
+    except (ImportError, RuntimeError, tk.TclError):
+        pass
+    return root
+
+
 def main() -> None:
     """프로그램 창을 띄운다."""
-    root = tk.Tk()
+    root = create_root()
     App(root)
     root.mainloop()
