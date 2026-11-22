@@ -2,7 +2,12 @@
 
 import pytest
 
-from payslip.core.naming import clean_filename_part, make_output_dirname, make_payslip_filename
+from payslip.core.naming import (
+    clean_filename_part,
+    make_employee_label,
+    make_output_dirname,
+    make_payslip_filename,
+)
 
 
 def test_make_payslip_filename_month_and_name_returns_template_format():
@@ -11,6 +16,27 @@ def test_make_payslip_filename_month_and_name_returns_template_format():
 
 def test_make_payslip_filename_forbidden_chars_are_removed():
     assert make_payslip_filename(1, " 김/민:지?* ") == "1월 급여명세서(김민지).pdf"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "expected"),
+    [
+        ("980101", "10월 급여명세서(김민지_980101).pdf"),
+        ("1234", "10월 급여명세서(김민지_1234).pdf"),
+    ],
+)
+def test_make_payslip_filename_duplicate_name_suffix_appended(suffix, expected):
+    assert make_payslip_filename(10, "김민지", suffix) == expected
+
+
+@pytest.mark.parametrize("suffix", [None, "", " "])
+def test_make_payslip_filename_empty_suffix_omitted(suffix):
+    assert make_payslip_filename(10, "김민지", suffix) == "10월 급여명세서(김민지).pdf"
+
+
+def test_make_employee_label_with_and_without_suffix():
+    assert make_employee_label("김민지", "980101") == "김민지_980101"
+    assert make_employee_label("김민지") == "김민지"
 
 
 @pytest.mark.parametrize("month", [0, 13, -1, True])

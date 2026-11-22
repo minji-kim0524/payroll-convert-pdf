@@ -5,7 +5,7 @@
 직접 열어 볼 샘플이 필요하면 실행한다: python tests/make_fixtures.py
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -16,9 +16,13 @@ ROSTER_HEADER = ("이름", "주민등록번호")
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 
-def fake_resident_number(sequence: int) -> str:
-    """가짜 주민등록번호를 만든다. 예: 1 → '000000-0000001'"""
-    return f"000000-{sequence:07d}"
+def fake_resident_number(sequence: int, birth_date: str = "000000") -> str:
+    """가짜 주민등록번호를 만든다. 예: 1 → '000000-0000001'
+
+    동명이인 테스트처럼 생년월일이 필요하면 birth_date로 앞자리를 준다.
+    뒷자리는 여전히 0000001부터의 순번이라 실제 주민번호 형식과 다르다.
+    """
+    return f"{birth_date}-{sequence:07d}"
 
 
 def fake_roster_rows(names: Iterable[str] = FAKE_EMPLOYEES) -> list[tuple[str, str]]:
@@ -32,10 +36,12 @@ def create_payroll_workbook(
     extra_sheets: Sequence[str] = ("요약",),
     roster_rows: Sequence[Sequence[object]] | None = None,
     roster_sheet: str = "직원명부",
+    employee_ids: Mapping[str, str] | None = None,
 ) -> Path:
     """직원별 시트가 있는 가짜 급여대장을 만든다.
 
     roster_rows를 주면 명부 시트도 같은 파일 안에 만든다.
+    employee_ids(시트 이름 → 사번)를 주면 그 시트의 4행에 '사번'과 값을 적는다.
     """
     workbook = Workbook()
     workbook.remove(workbook.active)
@@ -46,6 +52,8 @@ def create_payroll_workbook(
         sheet["A1"] = "급여명세서"
         sheet["A2"] = name
         sheet["A3"], sheet["B3"] = "지급액", 3_000_000
+        if employee_ids and name in employee_ids:
+            sheet["A4"], sheet["B4"] = "사번", employee_ids[name]
     if roster_rows is not None:
         _fill_roster_sheet(workbook.create_sheet(roster_sheet), roster_rows)
     workbook.save(path)

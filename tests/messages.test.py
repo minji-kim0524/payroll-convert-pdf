@@ -6,6 +6,8 @@ from payslip.core.pipeline import Failure, Preview, Report
 from payslip.core.roster import MatchedEmployee, RosterMatch
 from payslip.core.workbook import SheetSelection
 from payslip.ui.messages import (
+    format_employee_line,
+    format_phone_prompt,
     format_preview_summary,
     format_problem_lines,
     format_progress,
@@ -47,7 +49,7 @@ def test_format_problem_lines_each_problem_has_reason():
 
     assert format_problem_lines(preview) == [
         "명부에 없음: 박민수",
-        "명부에 같은 이름이 여러 명: 최지우",
+        "명부에 같은 이름이 여러 명인데 시트의 사번으로 구분하지 못함: 최지우",
         "주민번호 형식 확인 필요: 정우성",
         "직원이 아니라서 제외한 시트: 요약",
     ]
@@ -61,6 +63,45 @@ def test_format_problem_lines_never_contains_password():
     lines = format_problem_lines(make_preview(missing=("박민수",)))
 
     assert not any("0000001" in line for line in lines)
+
+
+def test_format_problem_lines_phone_needed_lists_sheets():
+    preview = make_preview(matched=())
+    phone_needed = MatchedEmployee("김민지(2)", "0000002", name="김민지", needs_phone_suffix=True)
+    preview = Preview(
+        preview.workbook_path,
+        preview.sheets,
+        RosterMatch((phone_needed,), (), (), ()),
+        10,
+    )
+
+    lines = format_problem_lines(preview)
+
+    assert any("휴대폰번호 뒤 4자리" in line and "김민지(2)" in line for line in lines)
+
+
+def test_format_employee_line_by_kind():
+    assert format_employee_line(MatchedEmployee("김철수", "0000001")) == "김철수"
+    assert (
+        format_employee_line(
+            MatchedEmployee("김민지(2)", "0000001", name="김민지", name_suffix="980101")
+        )
+        == "김민지(2)  → 김민지_980101"
+    )
+    assert format_employee_line(
+        MatchedEmployee("김민지", "0000001", name="김민지", needs_phone_suffix=True)
+    ).endswith("휴대폰번호 뒤 4자리 입력 필요")
+
+
+def test_format_phone_prompt_shows_employee_id_but_not_password():
+    employee = MatchedEmployee(
+        "김민지", "0000001", name="김민지", needs_phone_suffix=True, employee_id="1023"
+    )
+
+    prompt = format_phone_prompt(employee)
+
+    assert "김민지 (사번 1023)" in prompt
+    assert "0000001" not in prompt
 
 
 def test_format_progress_running_shows_position_and_name():

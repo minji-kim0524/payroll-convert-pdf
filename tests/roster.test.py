@@ -7,14 +7,21 @@ from make_fixtures import (
     fake_resident_number,
     fake_roster_rows,
 )
+from openpyxl import Workbook
 
 from payslip.core.roster import (
     MatchedEmployee,
     RosterEntry,
     RosterFormatError,
+    extract_birth_date,
     extract_password,
+    extract_phone_suffix,
     load_roster,
     match_employees,
+    normalize_employee_id,
+    read_sheet_employee_ids,
+    sheets_needing_employee_id,
+    with_phone_suffix,
 )
 
 # ── extract_password ─────────────────────────────
@@ -143,3 +150,258 @@ def test_match_employees_spaces_in_names_are_ignored():
 def test_roster_entry_repr_hides_password():
     assert "0000001" not in repr(RosterEntry("김철수", "0000001"))
     assert "0000001" not in repr(MatchedEmployee("김철수", "0000001"))
+
+
+def test_roster_entry_repr_hides_birth_date():
+    assert "980101" not in repr(RosterEntry("김민지", "0000001", "980101", "1023"))
+
+
+# ── extract_birth_date ───────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("980101-0000001", "980101"),
+        ("9801010000001", "980101"),
+        (" 000229 - 0000002 ", "000229"),  # 윤년 2월 29일
+        (101010000003, "010101"),  # 앞자리 0이 빠진 12자리
+    ],
+)
+def test_extract_birth_date_valid_formats_returns_front_six_digits(value, expected):
+    assert extract_birth_date(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value", [None, "0000001", "000000-0000001", "981301-0000001", "980132-0000001", "가나다"]
+)
+def test_extract_birth_date_back_only_or_impossible_date_returns_none(value):
+    assert extract_birth_date(value) is None
+
+
+# ── 사번·휴대폰번호 ──────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(1023, "1023"), (1023.0, "1023"), (" A 01 ", "A01"), ("", None), (None, None), (True, None)],
+)
+def test_normalize_employee_id_various_cells(value, expected):
+    assert normalize_employee_id(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("010-1234-5678", "5678"),
+        ("01012345678", "5678"),
+        (" 5678 ", "5678"),
+        ("0101234567", "4567"),
+    ],
+)
+def test_extract_phone_suffix_valid_formats_returns_last_four_digits(value, expected):
+    assert extract_phone_suffix(value) == expected
+
+
+@pytest.mark.parametrize("value", ["", "123", "12345", "010-1234-567a", "010123456789"])
+def test_extract_phone_suffix_invalid_formats_returns_none(value):
+    assert extract_phone_suffix(value) is None
+
+
+def test_with_phone_suffix_sets_suffix_and_clears_flag():
+    employee = MatchedEmployee("김민지(2)", "0000002", name="김민지", needs_phone_suffix=True)
+
+    result = with_phone_suffix(employee, "010-1234-5678")
+
+    assert result.name_suffix == "5678"
+    assert result.needs_phone_suffix is False
+    assert result.password == "0000002"
+
+
+def test_with_phone_suffix_invalid_input_not_echoed_in_error():
+    employee = MatchedEmployee("김민지", "0000001", name="김민지", needs_phone_suffix=True)
+
+    with pytest.raises(ValueError, match="휴대폰번호를 확인") as error:
+        with_phone_suffix(employee, "010-98")
+
+    assert "010-98" not in str(error.value)
+
+
+# ── 명부의 사번·생년월일 ─────────────────────────
+
+
+def test_load_roster_with_employee_id_column_reads_id_and_birth_date(tmp_path):
+    path = create_roster_workbook(
+        tmp_path / "명부.xlsx",
+        [("김민지", 1023, fake_resident_number(1, "980101")), ("이영희", "A7", "0000002")],
+        header=("이름", "사번", "주민등록번호"),
+    )
+
+    assert load_roster(path) == [
+        RosterEntry("김민지", "0000001", "980101", "1023"),
+        RosterEntry("이영희", "0000002", None, "A7"),
+    ]
+
+
+def test_load_roster_without_employee_id_column_leaves_id_empty(tmp_path):
+    path = create_roster_workbook(tmp_path / "명부.xlsx", fake_roster_rows(["김철수"]))
+
+    assert load_roster(path)[0].employee_id is None
+
+
+# ── 동명이인 매칭 ────────────────────────────────
+
+TWO_KIMS_DIFFERENT_BIRTH = [
+    RosterEntry("김민지", "0000001", "980101", "1023"),
+    RosterEntry("김민지", "0000002", "990505", "2048"),
+]
+TWO_KIMS_SAME_BIRTH = [
+    RosterEntry("김민지", "0000001", "980101", "1023"),
+    RosterEntry("김민지", "0000002", "980101", "2048"),
+]
+
+
+def test_match_employees_duplicate_name_found_by_employee_id_uses_birth_date():
+    result = match_employees(
+        ["김민지", "김민지(2)"],
+        TWO_KIMS_DIFFERENT_BIRTH,
+        {"김민지": "2048", "김민지(2)": "1023"},
+    )
+
+    assert result.has_problems is False
+    assert [(e.sheet_name, e.password, e.name, e.name_suffix) for e in result.matched] == [
+        ("김민지", "0000002", "김민지", "990505"),
+        ("김민지(2)", "0000001", "김민지", "980101"),
+    ]
+
+
+def test_match_employees_duplicate_name_same_birth_date_needs_phone():
+    result = match_employees(
+        ["김민지", "김민지_2"], TWO_KIMS_SAME_BIRTH, {"김민지": "1023", "김민지_2": "2048"}
+    )
+
+    assert [(e.needs_phone_suffix, e.name_suffix) for e in result.matched] == [
+        (True, None),
+        (True, None),
+    ]
+    assert [e.employee_id for e in result.matched] == ["1023", "2048"]
+
+
+def test_match_employees_three_same_name_only_shared_birth_dates_need_phone():
+    entries = [*TWO_KIMS_SAME_BIRTH, RosterEntry("김민지", "0000003", "010303", "3000")]
+
+    result = match_employees(
+        ["김민지", "김민지(2)", "김민지(3)"],
+        entries,
+        {"김민지": "1023", "김민지(2)": "2048", "김민지(3)": "3000"},
+    )
+
+    assert [(e.name_suffix, e.needs_phone_suffix) for e in result.matched] == [
+        (None, True),
+        (None, True),
+        ("010303", False),
+    ]
+
+
+def test_match_employees_duplicate_name_unknown_birth_date_needs_phone():
+    entries = [
+        RosterEntry("김민지", "0000001", None, "1"),
+        RosterEntry("김민지", "0000002", None, "2"),
+    ]
+
+    result = match_employees(["김민지"], entries, {"김민지": "1"})
+
+    assert result.matched[0].needs_phone_suffix is True
+
+
+def test_match_employees_duplicate_name_without_sheet_employee_id_reports_duplicated():
+    result = match_employees(["김민지", "김민지(2)"], TWO_KIMS_DIFFERENT_BIRTH, {"김민지": "1023"})
+
+    assert [e.sheet_name for e in result.matched] == ["김민지"]
+    assert result.duplicated == ("김민지(2)",)
+
+
+def test_match_employees_duplicate_name_unknown_employee_id_reports_duplicated():
+    result = match_employees(["김민지"], TWO_KIMS_DIFFERENT_BIRTH, {"김민지": "9999"})
+
+    assert result.duplicated == ("김민지",)
+
+
+def test_match_employees_two_sheets_same_employee_id_second_reported_duplicated():
+    result = match_employees(
+        ["김민지", "김민지(2)"], TWO_KIMS_DIFFERENT_BIRTH, {"김민지": "1023", "김민지(2)": "1023"}
+    )
+
+    assert [e.sheet_name for e in result.matched] == ["김민지"]
+    assert result.duplicated == ("김민지(2)",)
+
+
+def test_match_employees_numbered_sheet_without_duplicate_name_reports_missing():
+    result = match_employees(["김철수", "김철수(2)"], [RosterEntry("김철수", "0000001")])
+
+    assert [e.sheet_name for e in result.matched] == ["김철수"]
+    assert result.missing == ("김철수(2)",)
+
+
+def test_match_employees_single_name_ignores_employee_id_and_suffix():
+    result = match_employees(
+        ["김철수"], [RosterEntry("김철수", "0000001", "980101", "1")], {"김철수": "999"}
+    )
+
+    assert result.matched == (MatchedEmployee("김철수", "0000001"),)
+
+
+def test_sheets_needing_employee_id_returns_only_duplicate_name_sheets():
+    entries = [*TWO_KIMS_DIFFERENT_BIRTH, RosterEntry("이영희", "0000003")]
+
+    assert sheets_needing_employee_id(["김민지", "이영희", "김민지(2)", "박민수"], entries) == [
+        "김민지",
+        "김민지(2)",
+    ]
+
+
+# ── 시트 안의 사번 ───────────────────────────────
+
+
+def _write_sheets(path, sheets):
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    for title, rows in sheets.items():
+        sheet = workbook.create_sheet(title)
+        for row in rows:
+            sheet.append(list(row))
+    workbook.save(path)
+    return path
+
+
+def test_read_sheet_employee_ids_label_then_value_to_the_right(tmp_path):
+    path = _write_sheets(
+        tmp_path / "급여대장.xlsx",
+        {
+            "김민지": [("급여명세서",), ("성명", "김민지", "사 번", None, 1023)],
+            "김민지(2)": [("사번: A-7",)],
+            "요약": [("합계",)],
+        },
+    )
+
+    assert read_sheet_employee_ids(path, ["김민지", "김민지(2)", "요약", "없는시트"]) == {
+        "김민지": "1023",
+        "김민지(2)": "A-7",
+    }
+
+
+def test_read_sheet_employee_ids_beyond_search_rows_not_found(tmp_path, monkeypatch):
+    monkeypatch.setattr("payslip.config.SHEET_EMPLOYEE_ID_SEARCH_ROWS", 2)
+    path = _write_sheets(tmp_path / "급여대장.xlsx", {"김민지": [(), (), ("사번", 1023)]})
+
+    assert read_sheet_employee_ids(path, ["김민지"]) == {}
+
+
+def test_read_sheet_employee_ids_fixture_workbook(tmp_path):
+    path = create_payroll_workbook(
+        tmp_path / "급여대장.xlsx",
+        employee_names=["김민지", "김민지(2)"],
+        employee_ids={"김민지(2)": "2048"},
+    )
+
+    assert read_sheet_employee_ids(path, ["김민지", "김민지(2)"]) == {"김민지(2)": "2048"}

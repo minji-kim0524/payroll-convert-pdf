@@ -6,6 +6,7 @@ import pytest
 from make_fixtures import (
     create_payroll_workbook,
     create_roster_workbook,
+    fake_resident_number,
     fake_roster_rows,
     write_blank_pdf,
 )
@@ -63,6 +64,36 @@ def test_build_preview_separate_roster_file_matches_all(tmp_path):
     assert len(preview.roster_match.matched) == 3
     assert preview.roster_match.has_problems is False
     assert preview.pay_period is None
+
+
+def test_build_preview_duplicate_names_matched_by_sheet_employee_id(tmp_path):
+    payroll = create_payroll_workbook(
+        tmp_path / "급여대장.xlsx",
+        employee_names=["김민지", "김민지(2)", "김민지(3)", "이영희"],
+        employee_ids={"김민지": "2048", "김민지(2)": "1023", "김민지(3)": "3000"},
+    )
+    roster = create_roster_workbook(
+        tmp_path / "명부.xlsx",
+        [
+            ("김민지", 1023, fake_resident_number(1, "980101")),
+            ("김민지", 2048, fake_resident_number(2, "990505")),
+            ("김민지", 3000, fake_resident_number(3, "990505")),
+            ("이영희", 4000, fake_resident_number(4)),
+        ],
+        header=("성명", "사번", "주민등록번호"),
+    )
+
+    match = build_preview(payroll, roster).roster_match
+
+    assert match.has_problems is False
+    assert [
+        (e.sheet_name, e.password, e.name_suffix, e.needs_phone_suffix) for e in match.matched
+    ] == [
+        ("김민지", "0000002", None, True),
+        ("김민지(2)", "0000001", "980101", False),
+        ("김민지(3)", "0000003", None, True),
+        ("이영희", "0000004", None, False),
+    ]
 
 
 # ── generate_payslips ────────────────────────────
@@ -152,3 +183,30 @@ def test_generate_payslips_on_progress_reports_each_employee_then_finish(tmp_pat
     )
 
     assert calls == [(0, 2, "김철수"), (1, 2, "이영희"), (2, 2, None)]
+
+
+def test_generate_payslips_duplicate_names_use_suffix_in_filename(tmp_path):
+    employees = [
+        MatchedEmployee("김민지", "0000001", name="김민지", name_suffix="980101"),
+        MatchedEmployee("김민지(2)", "0000002", name="김민지", name_suffix="1234"),
+    ]
+    converter = FakeConverter()
+
+    report = generate_payslips(tmp_path / "x.xlsx", employees, 10, tmp_path / "out", converter)
+
+    assert [path.name for path in report.succeeded] == [
+        "10월 급여명세서(김민지_980101).pdf",
+        "10월 급여명세서(김민지_1234).pdf",
+    ]
+    assert converter.converted == ["김민지", "김민지(2)"]  # 변환은 시트 이름으로 한다
+
+
+def test_generate_payslips_phone_suffix_missing_reports_failure(tmp_path):
+    employees = [MatchedEmployee("김민지", "0000001", name="김민지", needs_phone_suffix=True)]
+    converter = FakeConverter()
+
+    report = generate_payslips(tmp_path / "x.xlsx", employees, 10, tmp_path / "out", converter)
+
+    assert report.succeeded == ()
+    assert "휴대폰번호 뒤 4자리" in report.failed[0].reason
+    assert converter.converted == []
