@@ -22,6 +22,17 @@ ROSTER_SHEET_KEYWORDS = ("명부", "명단")
 ROSTER_NAME_HEADERS = frozenset({"이름", "성명", "직원명", "사원명"})
 ROSTER_ID_HEADERS = frozenset({"주민번호", "주민등록번호", "주민번호뒷자리", "주민등록번호뒷자리"})
 
+# 명부와 급여명세서 시트에서 사번 칸으로 인식할 이름. 명부에 없어도 된다.
+# 동명이인 시트는 시트 안의 사번으로 명부의 누구인지 찾는다.
+EMPLOYEE_ID_HEADERS = frozenset({"사번", "사원번호", "직원번호"})
+
+# 직원 시트에서 사번을 찾을 때 위에서부터 살펴볼 최대 줄 수.
+SHEET_EMPLOYEE_ID_SEARCH_ROWS = 30
+
+# 동명이인 PDF 파일명에 넣을 이름. suffix는 생년월일(예: 980101) 또는 휴대폰번호 뒤 4자리.
+# 예: "10월 급여명세서(김민지_980101).pdf"
+DUPLICATE_NAME_TEMPLATE = "{name}_{suffix}"
+
 # 명부에서 헤더 줄을 찾을 때 위에서부터 살펴볼 최대 줄 수 (제목 줄이 있는 경우 대비).
 ROSTER_HEADER_SEARCH_ROWS = 10
 

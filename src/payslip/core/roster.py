@@ -1,19 +1,30 @@
 """주민번호 명부를 읽고 시트 이름(직원 이름)과 매칭한다. 동명이인·누락을 검출한다.
 
 명부는 급여대장 안의 시트일 수도, 별도 파일일 수도 있다. 둘 다 load_roster로 읽는다.
-주민번호·비밀번호는 repr·로그·오류 메시지에 나오지 않게 한다.
+주민번호·비밀번호·생년월일은 repr·로그·오류 메시지에 나오지 않게 한다.
+
+동명이인은 이렇게 처리한다.
+1. 시트 안에 적힌 사번으로 명부의 누구인지 찾는다.
+2. 파일명에 생년월일을 붙여 구분한다. 예: 김민지_980101
+3. 생년월일까지 같으면 담당자가 입력한 휴대폰번호 뒤 4자리를 붙인다. 예: 김민지_1234
 """
 
+import dataclasses
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from payslip import config
 from payslip.core.workbook import open_workbook
 
 _DIGITS_ONLY = re.compile(r"[0-9]+")
+# 엑셀이 같은 이름의 시트를 허용하지 않아 붙이는 번호. 예: '김민지(2)', '김민지_2'
+_SHEET_COPY_NUMBER = re.compile(r"^(.+?)(?:\(\d+\)|_\d+)$")
+_PHONE_SUFFIX_LENGTH = 4
+_PHONE_NUMBER_LENGTHS = (_PHONE_SUFFIX_LENGTH, 10, 11)
 
 
 class RosterFormatError(Exception):
@@ -22,18 +33,37 @@ class RosterFormatError(Exception):
 
 @dataclass(frozen=True)
 class RosterEntry:
-    """명부의 직원 한 명. password는 주민번호 뒷자리 7자리, 형식이 틀리면 None."""
+    """명부의 직원 한 명.
+
+    password는 주민번호 뒷자리 7자리, birth_date는 앞자리 6자리(YYMMDD). 형식이 틀리면 None.
+    employee_id는 명부에 사번 칸이 있을 때만 채운다.
+    """
 
     name: str
     password: str | None = field(repr=False)
+    birth_date: str | None = field(default=None, repr=False)
+    employee_id: str | None = None
 
 
 @dataclass(frozen=True)
 class MatchedEmployee:
-    """비밀번호까지 찾은 직원 시트."""
+    """비밀번호까지 찾은 직원 시트.
+
+    동명이인이면 name_suffix(생년월일 또는 휴대폰번호 뒤 4자리)를 파일명에 붙여 구분한다.
+    생년월일로 구분할 수 없으면 needs_phone_suffix가 True이고, 담당자가 휴대폰번호를 입력해
+    with_phone_suffix로 채운다.
+    """
 
     sheet_name: str
     password: str = field(repr=False)
+    name: str = ""  # 명부의 이름. 동명이인일 때만 채워 파일명에 쓴다
+    name_suffix: str | None = None
+    needs_phone_suffix: bool = False
+    employee_id: str | None = None
+
+    @property
+    def is_duplicate_name(self) -> bool:
+        return self.name_suffix is not None or self.needs_phone_suffix
 
 
 @dataclass(frozen=True)
@@ -65,12 +95,26 @@ def load_roster(roster_path: Path, sheet_name: str | None = None) -> list[Roster
             raise RosterFormatError(f"명부 시트 '{sheet_name}'을(를) 찾지 못했습니다.")
 
         rows = sheet.iter_rows(values_only=True)
-        name_column, id_column = _find_header(rows)
+        name_column, id_column, employee_id_column = _find_header(rows)
         entries: list[RosterEntry] = []
         for row in rows:
             name = _normalize_name(_cell(row, name_column))
-            if name:
-                entries.append(RosterEntry(name, extract_password(_cell(row, id_column))))
+            if not name:
+                continue
+            resident_number = _cell(row, id_column)
+            employee_id = (
+                normalize_employee_id(_cell(row, employee_id_column))
+                if employee_id_column is not None
+                else None
+            )
+            entries.append(
+                RosterEntry(
+                    name,
+                    extract_password(resident_number),
+                    extract_birth_date(resident_number),
+                    employee_id,
+                )
+            )
         return entries
 
 
@@ -80,15 +124,8 @@ def extract_password(resident_number: object) -> str | None:
     허용: '000000-0000001', '0000000000001', 뒷자리만 '0000001', 숫자형 셀.
     엑셀이 숫자로 저장해 앞자리 0이 빠진 12자리도 허용한다(뒷자리는 그대로이므로).
     """
-    if resident_number is None or isinstance(resident_number, bool):
-        return None
-    if isinstance(resident_number, float):
-        if not resident_number.is_integer():
-            return None
-        resident_number = int(resident_number)
-
-    digits = str(resident_number).strip().replace("-", "").replace(" ", "")
-    if not _DIGITS_ONLY.fullmatch(digits):
+    digits = _resident_digits(resident_number)
+    if digits is None:
         return None
     if len(digits) in (12, 13):
         return digits[-7:]
@@ -97,34 +134,221 @@ def extract_password(resident_number: object) -> str | None:
     return None
 
 
-def match_employees(sheet_names: Iterable[str], entries: Iterable[RosterEntry]) -> RosterMatch:
+def extract_birth_date(resident_number: object) -> str | None:
+    """주민번호 앞자리 6자리(YYMMDD)를 생년월일로 꺼낸다.
+
+    뒷자리만 적힌 명부이거나, 날짜가 될 수 없는 값(예: '000000')이면 None.
+    """
+    digits = _resident_digits(resident_number)
+    if digits is None or len(digits) not in (12, 13):
+        return None
+    birth_date = digits[:-7].zfill(6)
+    month, day = int(birth_date[2:4]), int(birth_date[4:6])
+    try:
+        date(2000, month, day)  # 2000년은 윤년이라 2월 29일도 통과한다
+    except ValueError:
+        return None
+    return birth_date
+
+
+def normalize_employee_id(value: object) -> str | None:
+    """사번 셀 값을 비교할 수 있는 문자열로 바꾼다. 숫자형 셀(1023.0)은 '1023'이 된다."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = "".join(str(value).split())
+    return text or None
+
+
+def extract_phone_suffix(phone_number: str) -> str | None:
+    """담당자가 입력한 휴대폰번호에서 뒤 4자리를 꺼낸다. 형식이 틀리면 None.
+
+    허용: '010-1234-5678', '01012345678', 뒤 4자리만 '5678'.
+    """
+    digits = phone_number.strip().replace("-", "").replace(" ", "")
+    if not _DIGITS_ONLY.fullmatch(digits) or len(digits) not in _PHONE_NUMBER_LENGTHS:
+        return None
+    return digits[-_PHONE_SUFFIX_LENGTH:]
+
+
+def with_phone_suffix(employee: MatchedEmployee, phone_number: str) -> MatchedEmployee:
+    """휴대폰번호 뒤 4자리를 동명이인 구분값으로 넣은 새 MatchedEmployee를 돌려준다.
+
+    입력값은 오류 메시지에 넣지 않는다.
+    """
+    suffix = extract_phone_suffix(phone_number)
+    if suffix is None:
+        raise ValueError("휴대폰번호를 확인해 주세요. 예: 010-1234-5678 또는 뒤 4자리 5678")
+    return dataclasses.replace(employee, name_suffix=suffix, needs_phone_suffix=False)
+
+
+def sheets_needing_employee_id(
+    sheet_names: Iterable[str], entries: Iterable[RosterEntry]
+) -> list[str]:
+    """명부에 같은 이름이 2명 이상이라, 시트 안의 사번을 읽어야 하는 시트 이름."""
+    entries_by_name = _group_by_name(entries)
+    return [
+        sheet_name
+        for sheet_name in sheet_names
+        if len(_candidates_for_sheet(sheet_name, entries_by_name)) > 1
+    ]
+
+
+def read_sheet_employee_ids(workbook_path: Path, sheet_names: Iterable[str]) -> dict[str, str]:
+    """시트 안에 적힌 사번을 읽는다. 사번을 찾지 못한 시트는 결과에 넣지 않는다.
+
+    '사번' 같은 제목 셀의 오른쪽 첫 값, 또는 '사번: 1023'처럼 한 셀에 함께 적힌 값을 읽는다.
+    시트마다 위에서부터 config.SHEET_EMPLOYEE_ID_SEARCH_ROWS줄까지만 살펴본다.
+    """
+    employee_ids: dict[str, str] = {}
+    with open_workbook(workbook_path) as workbook:
+        for sheet_name in sheet_names:
+            if sheet_name not in workbook.sheetnames:
+                continue
+            rows = workbook[sheet_name].iter_rows(
+                max_row=config.SHEET_EMPLOYEE_ID_SEARCH_ROWS, values_only=True
+            )
+            employee_id = _find_employee_id_in_rows(rows)
+            if employee_id is not None:
+                employee_ids[sheet_name] = employee_id
+    return employee_ids
+
+
+def match_employees(
+    sheet_names: Iterable[str],
+    entries: Iterable[RosterEntry],
+    sheet_employee_ids: Mapping[str, str] | None = None,
+) -> RosterMatch:
     """시트 이름과 명부의 이름을 맞춰 본다. 이름 안팎의 공백은 무시한다.
 
-    동명이인은 어느 쪽 주민번호인지 알 수 없으므로 자동으로 매칭하지 않고 duplicated로 보낸다.
+    명부에 같은 이름이 여러 명이면 sheet_employee_ids(시트 이름 → 시트 안의 사번)로
+    명부의 누구인지 찾는다. '김민지(2)'처럼 번호가 붙은 시트도 '김민지'로 본다.
+    사번으로 한 명을 정하지 못하면 어느 쪽 주민번호인지 알 수 없으므로 duplicated로 보낸다.
     """
-    entries_by_name: defaultdict[str, list[RosterEntry]] = defaultdict(list)
-    for entry in entries:
-        entries_by_name[_normalize_name(entry.name)].append(entry)
+    entries_by_name = _group_by_name(entries)
+    sheet_employee_ids = sheet_employee_ids or {}
 
     matched: list[MatchedEmployee] = []
     missing: list[str] = []
     duplicated: list[str] = []
     invalid: list[str] = []
+    used: list[RosterEntry] = []  # 이미 다른 시트에 짝지은 동명이인
     for sheet_name in sheet_names:
-        candidates = entries_by_name.get(_normalize_name(sheet_name), [])
+        candidates = _candidates_for_sheet(sheet_name, entries_by_name)
         if not candidates:
             missing.append(sheet_name)
-        elif len(candidates) > 1:
-            duplicated.append(sheet_name)
-        elif candidates[0].password is None:
-            invalid.append(sheet_name)
+            continue
+        if len(candidates) == 1:
+            entry = candidates[0]
         else:
-            matched.append(MatchedEmployee(sheet_name, candidates[0].password))
+            found = _pick_by_employee_id(candidates, sheet_employee_ids.get(sheet_name))
+            if found is None or any(found is other for other in used):
+                duplicated.append(sheet_name)
+                continue
+            entry = found
+            used.append(entry)
+
+        if entry.password is None:
+            invalid.append(sheet_name)
+        elif len(candidates) == 1:
+            matched.append(MatchedEmployee(sheet_name, entry.password))
+        else:
+            matched.append(_matched_duplicate(sheet_name, entry, entry.password, candidates))
     return RosterMatch(tuple(matched), tuple(missing), tuple(duplicated), tuple(invalid))
 
 
-def _find_header(rows: Iterator[Sequence[object]]) -> tuple[int, int]:
-    """헤더 줄을 찾아 (이름 칸 번호, 주민번호 칸 번호)를 돌려준다.
+def _matched_duplicate(
+    sheet_name: str,
+    entry: RosterEntry,
+    password: str,
+    same_name_entries: Sequence[RosterEntry],
+) -> MatchedEmployee:
+    """동명이인의 구분값을 정한다. 생년월일이 그 사람만의 것이면 생년월일, 아니면 휴대폰번호."""
+    same_birth = [other for other in same_name_entries if other.birth_date == entry.birth_date]
+    if entry.birth_date is not None and len(same_birth) == 1:
+        return MatchedEmployee(
+            sheet_name,
+            password,
+            name=entry.name,
+            name_suffix=entry.birth_date,
+            employee_id=entry.employee_id,
+        )
+    return MatchedEmployee(
+        sheet_name,
+        password,
+        name=entry.name,
+        needs_phone_suffix=True,
+        employee_id=entry.employee_id,
+    )
+
+
+def _pick_by_employee_id(
+    candidates: Sequence[RosterEntry], sheet_employee_id: str | None
+) -> RosterEntry | None:
+    if sheet_employee_id is None:
+        return None
+    found = [entry for entry in candidates if entry.employee_id == sheet_employee_id]
+    return found[0] if len(found) == 1 else None
+
+
+def _group_by_name(entries: Iterable[RosterEntry]) -> dict[str, list[RosterEntry]]:
+    entries_by_name: defaultdict[str, list[RosterEntry]] = defaultdict(list)
+    for entry in entries:
+        entries_by_name[_normalize_name(entry.name)].append(entry)
+    return dict(entries_by_name)
+
+
+def _candidates_for_sheet(
+    sheet_name: str, entries_by_name: Mapping[str, list[RosterEntry]]
+) -> list[RosterEntry]:
+    """시트 이름에 해당하는 명부 사람들.
+
+    번호가 붙은 시트('김민지(2)')는 명부에 그 이름의 동명이인이 있을 때만 '김민지'로 본다.
+    동명이인이 아닌데 번호를 떼면 두 시트가 한 사람에게 짝지어질 수 있기 때문이다.
+    """
+    name = _normalize_name(sheet_name)
+    if name in entries_by_name:
+        return entries_by_name[name]
+    copy_number = _SHEET_COPY_NUMBER.match(name)
+    if copy_number:
+        base_candidates = entries_by_name.get(copy_number.group(1), [])
+        if len(base_candidates) > 1:
+            return base_candidates
+    return []
+
+
+def _find_employee_id_in_rows(rows: Iterable[Sequence[object]]) -> str | None:
+    for row in rows:
+        for column, cell in enumerate(row):
+            text = _normalize_header(cell)
+            for header in config.EMPLOYEE_ID_HEADERS:
+                if not text.startswith(header):
+                    continue
+                inline_value = text[len(header) :].lstrip(":：")
+                if inline_value:
+                    return normalize_employee_id(inline_value)
+                for neighbor in row[column + 1 :]:
+                    employee_id = normalize_employee_id(neighbor)
+                    if employee_id is not None:
+                        return employee_id
+    return None
+
+
+def _resident_digits(resident_number: object) -> str | None:
+    """주민번호 셀 값에서 '-'와 공백을 뺀 숫자만 꺼낸다. 숫자가 아니면 None."""
+    if resident_number is None or isinstance(resident_number, bool):
+        return None
+    if isinstance(resident_number, float):
+        if not resident_number.is_integer():
+            return None
+        resident_number = int(resident_number)
+    digits = str(resident_number).strip().replace("-", "").replace(" ", "")
+    return digits if _DIGITS_ONLY.fullmatch(digits) else None
+
+
+def _find_header(rows: Iterator[Sequence[object]]) -> tuple[int, int, int | None]:
+    """헤더 줄을 찾아 (이름 칸, 주민번호 칸, 사번 칸 또는 None) 번호를 돌려준다.
 
     rows에서 헤더 줄까지 읽어 소비하므로, 이후 rows는 데이터 줄부터 이어진다.
     """
@@ -134,7 +358,7 @@ def _find_header(rows: Iterator[Sequence[object]]) -> tuple[int, int]:
         name_column = _index_of_any(headers, config.ROSTER_NAME_HEADERS)
         id_column = _index_of_any(headers, config.ROSTER_ID_HEADERS)
         if name_column is not None and id_column is not None:
-            return name_column, id_column
+            return name_column, id_column, _index_of_any(headers, config.EMPLOYEE_ID_HEADERS)
     raise RosterFormatError(
         "명부에서 이름·주민번호 칸을 찾지 못했습니다. "
         "헤더에 '이름'과 '주민등록번호' 같은 제목이 있는지 확인해 주세요."

@@ -3,7 +3,9 @@
 주민번호·비밀번호는 어떤 문구에도 넣지 않는다.
 """
 
+from payslip.core.naming import make_employee_label
 from payslip.core.pipeline import Preview, Report
+from payslip.core.roster import MatchedEmployee
 
 
 def format_preview_summary(preview: Preview) -> str:
@@ -22,11 +24,42 @@ def format_problem_lines(preview: Preview) -> list[str]:
     """PDF를 만들 수 없는 직원과 제외한 시트를 담당자가 읽을 문장으로 만든다."""
     match = preview.roster_match
     lines = [f"명부에 없음: {name}" for name in match.missing]
-    lines += [f"명부에 같은 이름이 여러 명: {name}" for name in match.duplicated]
+    lines += [
+        f"명부에 같은 이름이 여러 명인데 시트의 사번으로 구분하지 못함: {name}"
+        for name in match.duplicated
+    ]
+    phone_needed = [employee for employee in match.matched if employee.needs_phone_suffix]
+    if phone_needed:
+        lines.append(
+            "이름과 생년월일이 같은 직원이 있어 휴대폰번호 뒤 4자리로 구분합니다. "
+            "'PDF 만들기'를 누르면 입력합니다: "
+            + ", ".join(employee.sheet_name for employee in phone_needed)
+        )
     lines += [f"주민번호 형식 확인 필요: {name}" for name in match.invalid]
     if preview.sheets.excluded_sheets:
         lines.append("직원이 아니라서 제외한 시트: " + ", ".join(preview.sheets.excluded_sheets))
     return lines
+
+
+def format_employee_line(employee: MatchedEmployee) -> str:
+    """'만들 직원' 목록의 한 줄. 동명이인은 파일명에 들어갈 이름을 함께 보여 준다."""
+    if employee.needs_phone_suffix:
+        return f"{employee.sheet_name}  → 휴대폰번호 뒤 4자리 입력 필요"
+    if employee.name_suffix:
+        label = make_employee_label(employee.name, employee.name_suffix)
+        return f"{employee.sheet_name}  → {label}"
+    return employee.sheet_name
+
+
+def format_phone_prompt(employee: MatchedEmployee) -> str:
+    """동명이인 휴대폰번호를 물을 때의 안내 문구. 사번이 있으면 함께 보여 준다."""
+    who = employee.sheet_name
+    if employee.employee_id:
+        who += f" (사번 {employee.employee_id})"
+    return (
+        f"{who} 님은 이름과 생년월일이 같은 직원이 있습니다.\n"
+        "구분하려면 휴대폰번호를 입력해 주세요. 파일명에는 뒤 4자리만 붙습니다."
+    )
 
 
 def format_progress(done: int, total: int, sheet_name: str | None) -> str:

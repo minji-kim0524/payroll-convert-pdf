@@ -1,15 +1,23 @@
-"""② 미리보기 화면: 일치한 직원 목록(만들 직원 선택), 확인이 필요한 직원, 귀속월, 저장 위치."""
+"""② 미리보기 화면: 일치한 직원 목록(만들 직원 선택), 확인이 필요한 직원, 귀속월, 저장 위치.
+
+이름과 생년월일이 같은 동명이인은 'PDF 만들기'를 누를 때 휴대폰번호를 입력받는다.
+"""
 
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from payslip.core.naming import make_output_dirname
 from payslip.core.period import parse_pay_period
 from payslip.core.pipeline import Preview
-from payslip.core.roster import MatchedEmployee
-from payslip.ui.messages import format_preview_summary, format_problem_lines
+from payslip.core.roster import MatchedEmployee, with_phone_suffix
+from payslip.ui.messages import (
+    format_employee_line,
+    format_phone_prompt,
+    format_preview_summary,
+    format_problem_lines,
+)
 
 # 생성 시작에 넘길 값: (만들 직원 목록, 귀속월, 결과 폴더)
 GenerateHandler = Callable[[list[MatchedEmployee], int, Path], None]
@@ -52,7 +60,7 @@ class PreviewFrame(ttk.Frame):
             employee_box, selectmode="multiple", exportselection=False, height=12
         )
         for employee in self._employees:
-            self._employee_list.insert("end", employee.sheet_name)
+            self._employee_list.insert("end", format_employee_line(employee))
         self._employee_list.selection_set(0, "end")
         _add_scrollbar(employee_box, self._employee_list)
 
@@ -140,7 +148,41 @@ class PreviewFrame(ttk.Frame):
             parent=self,
         ):
             return
-        self._on_generate(selected, pay_period, output_dir)
+        employees = self._ask_phone_suffixes(selected)
+        if employees is None:
+            return
+        self._on_generate(employees, pay_period, output_dir)
+
+    def _ask_phone_suffixes(self, employees: list[MatchedEmployee]) -> list[MatchedEmployee] | None:
+        """휴대폰번호가 필요한 동명이인에게 번호를 입력받는다. 취소하면 None.
+
+        같은 이름에 같은 뒤 4자리가 이미 있으면 파일명이 겹치므로 다시 묻는다.
+        """
+        used = {(e.name, e.name_suffix) for e in employees if e.name_suffix is not None}
+        completed: list[MatchedEmployee] = []
+        for employee in employees:
+            while employee.needs_phone_suffix:
+                answer = simpledialog.askstring(
+                    "휴대폰번호 입력", format_phone_prompt(employee), parent=self
+                )
+                if answer is None:
+                    return None
+                try:
+                    candidate = with_phone_suffix(employee, answer)
+                except ValueError as error:
+                    messagebox.showwarning("휴대폰번호 확인", str(error), parent=self)
+                    continue
+                if (candidate.name, candidate.name_suffix) in used:
+                    messagebox.showwarning(
+                        "휴대폰번호 확인",
+                        "같은 이름의 다른 직원과 뒤 4자리가 같습니다. 다시 확인해 주세요.",
+                        parent=self,
+                    )
+                    continue
+                used.add((candidate.name, candidate.name_suffix))
+                employee = candidate
+            completed.append(employee)
+        return completed
 
 
 def _add_scrollbar(container: ttk.Frame | ttk.LabelFrame, widget: tk.Listbox | tk.Text) -> None:

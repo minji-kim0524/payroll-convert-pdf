@@ -5,16 +5,30 @@ from payslip import config
 _FORBIDDEN = frozenset(config.FORBIDDEN_FILENAME_CHARS)
 
 
-def make_payslip_filename(pay_period: int, employee_name: str) -> str:
+def make_payslip_filename(
+    pay_period: int, employee_name: str, name_suffix: str | None = None
+) -> str:
     """귀속월과 직원 이름으로 PDF 파일명을 만든다.
 
+    동명이인은 name_suffix(생년월일 또는 휴대폰번호 뒤 4자리)를 이름 뒤에 붙인다.
     예: (10, "김민지") → "10월 급여명세서(김민지).pdf"
+        (10, "김민지", "980101") → "10월 급여명세서(김민지_980101).pdf"
     """
     _check_pay_period(pay_period)
     name = clean_filename_part(employee_name)
     if not name:
         raise ValueError("직원 이름이 비어 있어 파일명을 만들 수 없습니다.")
+    suffix = clean_filename_part(name_suffix) if name_suffix is not None else ""
+    if suffix:
+        name = config.DUPLICATE_NAME_TEMPLATE.format(name=name, suffix=suffix)
     return config.PDF_FILENAME_TEMPLATE.format(month=pay_period, name=name)
+
+
+def make_employee_label(employee_name: str, name_suffix: str | None = None) -> str:
+    """화면에 보여 줄 직원 이름. 동명이인은 파일명과 같게 구분값을 붙인다. 예: '김민지_980101'"""
+    if not name_suffix:
+        return employee_name
+    return config.DUPLICATE_NAME_TEMPLATE.format(name=employee_name, suffix=name_suffix)
 
 
 def clean_filename_part(text: str) -> str:

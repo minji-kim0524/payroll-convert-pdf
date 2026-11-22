@@ -13,7 +13,14 @@ from payslip.converters.base import ConversionError, PdfConverter
 from payslip.core.encrypt import encrypt_pdf
 from payslip.core.naming import make_payslip_filename
 from payslip.core.period import guess_pay_period
-from payslip.core.roster import MatchedEmployee, RosterMatch, load_roster, match_employees
+from payslip.core.roster import (
+    MatchedEmployee,
+    RosterMatch,
+    load_roster,
+    match_employees,
+    read_sheet_employee_ids,
+    sheets_needing_employee_id,
+)
 from payslip.core.workbook import SheetSelection, classify_sheets, load_sheet_names
 
 
@@ -50,6 +57,7 @@ def build_preview(
 
     명부가 급여대장 안의 시트라면 roster_path에 급여대장 경로를, roster_sheet에 시트 이름을 준다.
     이때 명부 시트는 직원 시트에서 자동으로 제외한다.
+    명부에 같은 이름이 여러 명인 시트만 시트 안의 사번을 읽어 명부의 누구인지 찾는다.
     """
     excluded = set(config.EXCLUDED_SHEET_NAMES)
     if roster_sheet and roster_path.resolve() == workbook_path.resolve():
@@ -57,10 +65,14 @@ def build_preview(
 
     sheets = classify_sheets(load_sheet_names(workbook_path), excluded)
     entries = load_roster(roster_path, roster_sheet)
+    duplicate_sheets = sheets_needing_employee_id(sheets.employee_sheets, entries)
+    sheet_employee_ids = (
+        read_sheet_employee_ids(workbook_path, duplicate_sheets) if duplicate_sheets else {}
+    )
     return Preview(
         workbook_path=workbook_path,
         sheets=sheets,
-        roster_match=match_employees(sheets.employee_sheets, entries),
+        roster_match=match_employees(sheets.employee_sheets, entries, sheet_employee_ids),
         pay_period=guess_pay_period(workbook_path.name),
     )
 
@@ -93,7 +105,7 @@ def generate_payslips(
                 on_progress(index, total, employee.sheet_name)
             plain_pdf = Path(temp_dir) / f"{index}.pdf"
             try:
-                destination = output_dir / make_payslip_filename(pay_period, employee.sheet_name)
+                destination = output_dir / _make_destination_name(pay_period, employee)
                 if destination.exists():
                     raise FileExistsError
                 converter.convert(workbook_path, employee.sheet_name, plain_pdf)
@@ -123,3 +135,14 @@ def generate_payslips(
     if on_progress:
         on_progress(total, total, None)
     return Report(tuple(succeeded), tuple(failed))
+
+
+def _make_destination_name(pay_period: int, employee: MatchedEmployee) -> str:
+    """결과 PDF 파일명. 동명이인은 명부 이름에 구분값을 붙이고, 아니면 시트 이름을 쓴다."""
+    if employee.needs_phone_suffix:
+        raise ValueError(
+            "동명이인이라 휴대폰번호 뒤 4자리가 필요합니다. 미리보기에서 입력해 주세요."
+        )
+    if employee.name_suffix:
+        return make_payslip_filename(pay_period, employee.name, employee.name_suffix)
+    return make_payslip_filename(pay_period, employee.sheet_name)
