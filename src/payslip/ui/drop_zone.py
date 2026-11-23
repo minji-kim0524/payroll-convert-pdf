@@ -2,14 +2,23 @@
 
 파일은 '찾아보기' 버튼으로 고르거나, 탐색기·Finder에서 각 칸으로 끌어다 놓는다.
 끌어다 놓기는 tkinterdnd2(tkdnd)가 필요하다. 불러오지 못한 PC에서는 버튼만 쓴다.
+암호가 걸린 파일을 고르면 파일 암호를 묻는다. 암호는 화면에 '*'로만 보인다.
 """
 
 import tkinter as tk
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+from typing import TypeVar
 
-from payslip.core.workbook import WorkbookOpenError, guess_roster_sheet, load_sheet_names
+from payslip.core.workbook import (
+    WorkbookOpenError,
+    WorkbookPasswordError,
+    WorkbookPasswordRequiredError,
+    guess_roster_sheet,
+    load_sheet_names,
+)
 
 EXCEL_FILE_TYPES = [("엑셀 파일", "*.xlsx *.xlsm"), ("모든 파일", "*.*")]
 EXCEL_SUFFIXES = (".xlsx", ".xlsm")
@@ -26,8 +35,23 @@ DROP_HERE_SUFFIX = " — 여기에 놓으세요"
 _DND_FILES = "DND_Files"
 _DND_ACTION_COPY = "copy"
 
-# 다음 단계로 넘길 값: (급여대장 경로, 명부 경로, 명부 시트 이름 또는 None)
-SelectHandler = Callable[[Path, Path, str | None], None]
+PASSWORD_MASK = "*"
+
+_Result = TypeVar("_Result")
+
+
+@dataclass(frozen=True)
+class FileSelection:
+    """다음 단계(미리보기)로 넘길 값. 명부가 급여대장 안에 있으면 roster_path는 급여대장 경로."""
+
+    workbook_path: Path
+    roster_path: Path
+    roster_sheet: str | None  # 별도 명부 파일이면 None (첫 번째 시트를 읽는다)
+    workbook_password: str | None = field(default=None, repr=False)
+    roster_password: str | None = field(default=None, repr=False)
+
+
+SelectHandler = Callable[[FileSelection], None]
 DropHandler = Callable[[list[Path]], None]
 
 
@@ -39,6 +63,8 @@ class FileSelectFrame(ttk.Frame):
         self._on_next = on_next
         self._workbook_path: Path | None = None
         self._roster_path: Path | None = None
+        self._workbook_password: str | None = None
+        self._roster_password: str | None = None
 
         self._workbook_text = tk.StringVar(value=NO_FILE_TEXT)
         self._roster_text = tk.StringVar(value=NO_FILE_TEXT)
@@ -139,11 +165,10 @@ class FileSelectFrame(ttk.Frame):
 
     # ── 선택한 파일 반영 ──
     def _set_workbook(self, path: Path) -> None:
-        try:
-            sheet_names = load_sheet_names(path)
-        except WorkbookOpenError as error:
-            messagebox.showerror("파일을 열 수 없습니다", str(error), parent=self)
+        opened = self._open_with_password(path, load_sheet_names)
+        if opened is None:
             return
+        sheet_names, self._workbook_password = opened
         self._workbook_path = path
         self._workbook_text.set(path.name)
         self._sheet_combobox["values"] = sheet_names
@@ -151,9 +176,43 @@ class FileSelectFrame(ttk.Frame):
         self._refresh_roster_widgets()
 
     def _set_roster(self, path: Path) -> None:
+        opened = self._open_with_password(path, load_sheet_names)
+        if opened is None:
+            return
+        self._roster_password = opened[1]
         self._roster_path = path
         self._roster_text.set(path.name)
         self._refresh_roster_widgets()
+
+    def _open_with_password(
+        self, path: Path, read: Callable[[Path, str | None], _Result]
+    ) -> tuple[_Result, str | None] | None:
+        """파일을 읽어 본다. 암호가 걸려 있으면 맞을 때까지 묻는다.
+
+        (읽은 결과, 파일 암호 또는 None)을 돌려준다. 담당자가 취소하거나 열 수 없으면 None.
+        """
+        password: str | None = None
+        while True:
+            try:
+                return read(path, password), password
+            except WorkbookPasswordError:
+                messagebox.showwarning(
+                    "암호가 맞지 않습니다", "파일 암호를 다시 입력해 주세요.", parent=self
+                )
+            except WorkbookPasswordRequiredError:
+                pass
+            except WorkbookOpenError as error:
+                messagebox.showerror("파일을 열 수 없습니다", str(error), parent=self)
+                return None
+            password = simpledialog.askstring(
+                "파일 암호 입력",
+                f"{path.name} 파일에 암호가 걸려 있습니다.\n"
+                "엑셀에서 이 파일을 열 때 쓰는 암호를 입력해 주세요.",
+                show=PASSWORD_MASK,
+                parent=self,
+            )
+            if password is None:
+                return None
 
     def _refresh_roster_widgets(self) -> None:
         is_inside = self._roster_location.get() == ROSTER_INSIDE
@@ -172,9 +231,25 @@ class FileSelectFrame(ttk.Frame):
         if not self._can_go_next() or self._workbook_path is None:
             return
         if self._roster_location.get() == ROSTER_INSIDE:
-            self._on_next(self._workbook_path, self._workbook_path, self._roster_sheet.get())
+            self._on_next(
+                FileSelection(
+                    self._workbook_path,
+                    self._workbook_path,
+                    self._roster_sheet.get(),
+                    workbook_password=self._workbook_password,
+                    roster_password=self._workbook_password,
+                )
+            )
         elif self._roster_path is not None:
-            self._on_next(self._workbook_path, self._roster_path, None)
+            self._on_next(
+                FileSelection(
+                    self._workbook_path,
+                    self._roster_path,
+                    None,
+                    workbook_password=self._workbook_password,
+                    roster_password=self._roster_password,
+                )
+            )
 
 
 def pick_excel_file(paths: Iterable[Path]) -> Path | None:

@@ -107,6 +107,10 @@ class PreviewFrame(ttk.Frame):
         self._refresh_output_text()
 
     @property
+    def preview(self) -> Preview:
+        return self._preview
+
+    @property
     def workbook_path(self) -> Path:
         return self._preview.workbook_path
 

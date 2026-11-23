@@ -80,13 +80,16 @@ class RosterMatch:
         return bool(self.missing or self.duplicated or self.invalid)
 
 
-def load_roster(roster_path: Path, sheet_name: str | None = None) -> list[RosterEntry]:
+def load_roster(
+    roster_path: Path, sheet_name: str | None = None, file_password: str | None = None
+) -> list[RosterEntry]:
     """명부를 읽는다. sheet_name을 주지 않으면 첫 번째 시트를 읽는다.
 
+    암호가 걸린 명부는 file_password로 연다.
     헤더 줄은 위에서부터 config.ROSTER_HEADER_SEARCH_ROWS줄 안에서 찾는다.
     이름 칸이 빈 줄은 건너뛴다.
     """
-    with open_workbook(roster_path) as workbook:
+    with open_workbook(roster_path, file_password) as workbook:
         if sheet_name is None:
             sheet = workbook.worksheets[0]
         elif sheet_name in workbook.sheetnames:
@@ -195,14 +198,16 @@ def sheets_needing_employee_id(
     ]
 
 
-def read_sheet_employee_ids(workbook_path: Path, sheet_names: Iterable[str]) -> dict[str, str]:
+def read_sheet_employee_ids(
+    workbook_path: Path, sheet_names: Iterable[str], file_password: str | None = None
+) -> dict[str, str]:
     """시트 안에 적힌 사번을 읽는다. 사번을 찾지 못한 시트는 결과에 넣지 않는다.
 
     '사번' 같은 제목 셀의 오른쪽 첫 값, 또는 '사번: 1023'처럼 한 셀에 함께 적힌 값을 읽는다.
     시트마다 위에서부터 config.SHEET_EMPLOYEE_ID_SEARCH_ROWS줄까지만 살펴본다.
     """
     employee_ids: dict[str, str] = {}
-    with open_workbook(workbook_path) as workbook:
+    with open_workbook(workbook_path, file_password) as workbook:
         for sheet_name in sheet_names:
             if sheet_name not in workbook.sheetnames:
                 continue

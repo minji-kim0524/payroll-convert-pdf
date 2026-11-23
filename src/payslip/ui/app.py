@@ -13,10 +13,10 @@ from tkinter import messagebox, ttk
 
 from payslip.converters import get_converter
 from payslip.converters.base import PdfConverter
-from payslip.core.pipeline import Report, build_preview, generate_payslips
+from payslip.core.pipeline import Preview, Report, build_preview, run_generation
 from payslip.core.roster import MatchedEmployee, RosterFormatError
 from payslip.core.workbook import WorkbookOpenError
-from payslip.ui.drop_zone import FileSelectFrame
+from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.progress import ProgressFrame
 from payslip.ui.result import ResultFrame
@@ -60,11 +60,15 @@ class App:
         self._show(FileSelectFrame(self.root, on_next=self.show_preview))
 
     # ② 미리보기
-    def show_preview(
-        self, workbook_path: Path, roster_path: Path, roster_sheet: str | None
-    ) -> None:
+    def show_preview(self, selection: FileSelection) -> None:
         try:
-            preview = build_preview(workbook_path, roster_path, roster_sheet)
+            preview = build_preview(
+                selection.workbook_path,
+                selection.roster_path,
+                selection.roster_sheet,
+                workbook_password=selection.workbook_password,
+                roster_password=selection.roster_password,
+            )
         except (WorkbookOpenError, RosterFormatError) as error:
             messagebox.showerror("파일을 읽을 수 없습니다", str(error), parent=self.root)
             return
@@ -85,26 +89,22 @@ class App:
     def start_generate(
         self, employees: list[MatchedEmployee], pay_period: int, output_dir: Path
     ) -> None:
-        workbook_path = self._preview_workbook_path()
+        preview = self._current_preview()
         self._progress_frame = ProgressFrame(self.root, total=len(employees))
         self._show(self._progress_frame)
 
         def work() -> None:
-            # 변환기는 이 스레드에서 만들고 이 스레드에서 닫는다.
+            # 변환기는 run_generation이 이 스레드에서 만들고 이 스레드에서 닫는다.
             # (Excel 조작은 Excel을 띄운 스레드에서만 할 수 있다)
             try:
-                converter = self._converter_factory()
-                try:
-                    report = generate_payslips(
-                        workbook_path,
-                        employees,
-                        pay_period,
-                        output_dir,
-                        converter,
-                        on_progress=lambda *args: self._events.put(("progress", *args)),
-                    )
-                finally:
-                    converter.close()
+                report = run_generation(
+                    preview,
+                    employees,
+                    pay_period,
+                    output_dir,
+                    self._converter_factory,
+                    on_progress=lambda *args: self._events.put(("progress", *args)),
+                )
             except Exception as error:  # 화면이 멈추지 않도록 모든 오류를 화면 스레드로 넘긴다
                 self._events.put(("error", type(error).__name__))
             else:
@@ -113,10 +113,10 @@ class App:
         threading.Thread(target=work, daemon=True).start()
         self.root.after(QUEUE_POLL_MS, self._poll_events)
 
-    def _preview_workbook_path(self) -> Path:
+    def _current_preview(self) -> Preview:
         if not isinstance(self._current, PreviewFrame):
             raise RuntimeError("미리보기 화면에서만 생성을 시작할 수 있습니다.")
-        return self._current.workbook_path
+        return self._current.preview
 
     def _poll_events(self) -> None:
         while True:

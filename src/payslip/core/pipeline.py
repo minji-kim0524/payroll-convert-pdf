@@ -5,7 +5,7 @@
 
 import tempfile
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from payslip import config
@@ -21,7 +21,12 @@ from payslip.core.roster import (
     read_sheet_employee_ids,
     sheets_needing_employee_id,
 )
-from payslip.core.workbook import SheetSelection, classify_sheets, load_sheet_names
+from payslip.core.workbook import (
+    SheetSelection,
+    classify_sheets,
+    decrypted_copy,
+    load_sheet_names,
+)
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,7 @@ class Preview:
     sheets: SheetSelection
     roster_match: RosterMatch
     pay_period: int | None  # 파일명에서 추정한 귀속월. 못 찾으면 None
+    workbook_password: str | None = field(default=None, repr=False)  # 급여대장 파일 암호
 
 
 @dataclass(frozen=True)
@@ -51,29 +57,41 @@ class Report:
 
 
 def build_preview(
-    workbook_path: Path, roster_path: Path, roster_sheet: str | None = None
+    workbook_path: Path,
+    roster_path: Path,
+    roster_sheet: str | None = None,
+    workbook_password: str | None = None,
+    roster_password: str | None = None,
 ) -> Preview:
     """급여대장과 명부를 읽어 미리보기 정보를 만든다. 파일은 아무것도 만들지 않는다.
 
     명부가 급여대장 안의 시트라면 roster_path에 급여대장 경로를, roster_sheet에 시트 이름을 준다.
     이때 명부 시트는 직원 시트에서 자동으로 제외한다.
     명부에 같은 이름이 여러 명인 시트만 시트 안의 사번을 읽어 명부의 누구인지 찾는다.
+    암호가 걸린 파일은 workbook_password·roster_password로 연다. 명부가 급여대장 안에 있으면
+    roster_password를 주지 않아도 급여대장 암호를 쓴다.
     """
     excluded = set(config.EXCLUDED_SHEET_NAMES)
-    if roster_sheet and roster_path.resolve() == workbook_path.resolve():
+    is_roster_inside = roster_path.resolve() == workbook_path.resolve()
+    if roster_sheet and is_roster_inside:
         excluded.add(roster_sheet)
+    if is_roster_inside and roster_password is None:
+        roster_password = workbook_password
 
-    sheets = classify_sheets(load_sheet_names(workbook_path), excluded)
-    entries = load_roster(roster_path, roster_sheet)
+    sheets = classify_sheets(load_sheet_names(workbook_path, workbook_password), excluded)
+    entries = load_roster(roster_path, roster_sheet, roster_password)
     duplicate_sheets = sheets_needing_employee_id(sheets.employee_sheets, entries)
     sheet_employee_ids = (
-        read_sheet_employee_ids(workbook_path, duplicate_sheets) if duplicate_sheets else {}
+        read_sheet_employee_ids(workbook_path, duplicate_sheets, workbook_password)
+        if duplicate_sheets
+        else {}
     )
     return Preview(
         workbook_path=workbook_path,
         sheets=sheets,
         roster_match=match_employees(sheets.employee_sheets, entries, sheet_employee_ids),
         pay_period=guess_pay_period(workbook_path.name),
+        workbook_password=workbook_password,
     )
 
 
@@ -135,6 +153,30 @@ def generate_payslips(
     if on_progress:
         on_progress(total, total, None)
     return Report(tuple(succeeded), tuple(failed))
+
+
+def run_generation(
+    preview: Preview,
+    employees: Sequence[MatchedEmployee],
+    pay_period: int,
+    output_dir: Path,
+    converter_factory: Callable[[], PdfConverter],
+    on_progress: ProgressCallback | None = None,
+) -> Report:
+    """변환기를 만들어 generate_payslips를 돌리고, 변환기를 닫는다.
+
+    암호가 걸린 급여대장은 임시 폴더에 푼 사본으로 변환한다.
+    변환기를 먼저 닫아 사본을 놓게 한 뒤 사본을 지운다. (Windows는 열린 파일을 지울 수 없다)
+    Excel 조작은 Excel을 띄운 스레드에서만 할 수 있으므로, 이 함수는 한 스레드 안에서 부른다.
+    """
+    with decrypted_copy(preview.workbook_path, preview.workbook_password) as source:
+        converter = converter_factory()
+        try:
+            return generate_payslips(
+                source, employees, pay_period, output_dir, converter, on_progress
+            )
+        finally:
+            converter.close()
 
 
 def _make_destination_name(pay_period: int, employee: MatchedEmployee) -> str:
