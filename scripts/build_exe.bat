@@ -2,6 +2,7 @@
 rem 급여명세서 PDF 프로그램을 Windows 실행 파일(dist\PayslipPDF.exe) 하나로 만든다.
 rem 사용법: 프로젝트 폴더에서 scripts\build_exe.bat 을 실행한다. (탐색기에서 더블클릭해도 된다)
 rem 미리 필요한 것: Python 3.11 이상, 프로젝트 폴더의 가상환경(.venv)
+rem 끝나면 창이 닫히지 않게 멈춘다. 자동 빌드(CI 환경 변수가 있을 때)에서는 멈추지 않는다.
 chcp 65001 >nul
 setlocal
 
@@ -42,12 +43,12 @@ echo.
 echo 완료: %CD%\dist\PayslipPDF.exe
 echo 이 파일 하나만 담당자 PC에 복사하면 됩니다. (Excel 또는 LibreOffice는 그 PC에 따로 설치되어 있어야 합니다)
 endlocal
-pause
+if not defined CI pause
 exit /b 0
 
 :fail
 echo.
 echo 실행 파일을 만들지 못했습니다. 위의 메시지를 확인해 주세요.
 endlocal
-pause
+if not defined CI pause
 exit /b 1
