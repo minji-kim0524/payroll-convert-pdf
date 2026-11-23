@@ -5,6 +5,7 @@ description = "엑셀 급여대장의 직원별 탭을 암호가 걸린 급여�
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "msoffcrypto-tool>=5.4",                      # 암호가 걸린 급여대장·명부 열기
     "openpyxl>=3.1",
     "pypdf[crypto]>=5.0",                         # [crypto]: AES-256 암호화에 필요
     "pywin32>=306; sys_platform == 'win32'",      # 방안 A: Excel 조작 (Windows 전용)
