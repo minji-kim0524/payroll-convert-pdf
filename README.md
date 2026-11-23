@@ -77,6 +77,8 @@ scripts\build_exe.bat
 
 ## 사용 방법
 
+급여 담당자용 안내(준비할 파일 형식, 직원에게 보낼 때 주의, 오류 문구별 해결)는 [사용 안내서](docs/사용-안내서.md)에 있습니다.
+
 1. **파일 선택** — 급여대장(`.xlsx`, `.xlsm`)을 고르고, 주민번호 명부 위치를 고릅니다.
    - 파일은 "찾아보기" 버튼으로 고르거나, 탐색기·Finder에서 각 칸으로 끌어다 놓습니다.
    - 명부 칸에 파일을 놓으면 "별도 엑셀 파일"로 바뀝니다.
@@ -174,7 +176,7 @@ src/payslip/
 └── ui/          # Tkinter 화면: 파일 선택 → 미리보기 → 진행 → 완료
 tests/           # pytest 테스트와 가짜 데이터 생성기
 scripts/         # Windows 실행 파일 빌드 스크립트
-docs/            # 기획·검토 문서
+docs/            # 기획·검토 문서, 사용 안내서, Windows 확인 체크리스트
 ```
 
 코드 규칙(네이밍, 테스트, 보안, 커밋 메시지)은 [.claude/skills/payslip-conventions/SKILL.md](.claude/skills/payslip-conventions/SKILL.md)에 있습니다.
