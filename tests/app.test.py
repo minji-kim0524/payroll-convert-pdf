@@ -8,11 +8,17 @@ import time
 import tkinter as tk
 
 import pytest
-from make_fixtures import create_payroll_workbook, fake_roster_rows, write_blank_pdf
+from make_fixtures import (
+    FAKE_FILE_PASSWORD,
+    create_payroll_workbook,
+    encrypt_workbook,
+    fake_roster_rows,
+    write_blank_pdf,
+)
 
 from payslip.core.roster import MatchedEmployee
 from payslip.ui.app import App
-from payslip.ui.drop_zone import FileSelectFrame
+from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.result import ResultFrame
 
@@ -22,9 +28,11 @@ class BlankPdfConverter:
 
     def __init__(self):
         self.closed = False
+        self.workbook_paths = []
         BlankPdfConverter.created.append(self)
 
     def convert(self, workbook_path, sheet_name, output_path):
+        self.workbook_paths.append(workbook_path)
         write_blank_pdf(output_path)
 
     def close(self):
@@ -70,7 +78,7 @@ def test_app_full_flow_creates_payslips_and_shows_result(root, tmp_path):
     output_dir = tmp_path / "10월 급여명세서"
     app = App(root, converter_factory=BlankPdfConverter)
 
-    app.show_preview(workbook, workbook, "직원명부")
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
     assert isinstance(app.current_frame, PreviewFrame)
 
     app.start_generate([MatchedEmployee("김철수", "0000001")], 10, output_dir)
@@ -78,3 +86,24 @@ def test_app_full_flow_creates_payslips_and_shows_result(root, tmp_path):
 
     assert [path.name for path in output_dir.iterdir()] == ["10월 급여명세서(김철수).pdf"]
     assert BlankPdfConverter.created[-1].closed
+
+
+def test_app_encrypted_workbook_converts_from_deleted_temp_copy(root, tmp_path):
+    plain = create_payroll_workbook(tmp_path / "원본.xlsx", roster_rows=fake_roster_rows())
+    workbook = encrypt_workbook(plain, tmp_path / "2026년 10월 급여대장.xlsx")
+    output_dir = tmp_path / "10월 급여명세서"
+    app = App(root, converter_factory=BlankPdfConverter)
+
+    app.show_preview(
+        FileSelection(workbook, workbook, "직원명부", workbook_password=FAKE_FILE_PASSWORD)
+    )
+    assert isinstance(app.current_frame, PreviewFrame)
+    app.start_generate([MatchedEmployee("김철수", "0000001")], 10, output_dir)
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+
+    converter = BlankPdfConverter.created[-1]
+    used_copy = converter.workbook_paths[0]
+    assert used_copy != workbook  # 원본이 아니라 푼 사본으로 변환했다
+    assert not used_copy.exists()  # 끝난 뒤 사본은 지웠다
+    assert converter.closed
+    assert [path.name for path in output_dir.iterdir()] == ["10월 급여명세서(김철수).pdf"]

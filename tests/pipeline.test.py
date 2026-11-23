@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pytest
 from make_fixtures import (
+    FAKE_FILE_PASSWORD,
     create_payroll_workbook,
     create_roster_workbook,
+    encrypt_workbook,
     fake_resident_number,
     fake_roster_rows,
     write_blank_pdf,
@@ -13,7 +15,7 @@ from make_fixtures import (
 from pypdf import PasswordType, PdfReader
 
 from payslip.converters.base import ConversionError
-from payslip.core.pipeline import build_preview, generate_payslips
+from payslip.core.pipeline import build_preview, generate_payslips, run_generation
 from payslip.core.roster import MatchedEmployee
 
 
@@ -25,15 +27,23 @@ class FakeConverter:
         self.crash_on = crash_on or set()
         self.converted: list[str] = []
         self.output_paths: list[Path] = []
+        self.workbook_paths: list[Path] = []
+        self.workbook_existed: list[bool] = []  # 변환하는 순간 급여대장 파일이 있었는지
+        self.closed = False
 
     def convert(self, workbook_path: Path, sheet_name: str, output_path: Path) -> None:
         self.output_paths.append(output_path)
+        self.workbook_paths.append(workbook_path)
+        self.workbook_existed.append(workbook_path.exists())
         if sheet_name in self.fail_on:
             raise ConversionError("인쇄 영역이 비어 있습니다")
         if sheet_name in self.crash_on:
             raise RuntimeError("예상하지 못한 오류")
         write_blank_pdf(output_path)
         self.converted.append(sheet_name)
+
+    def close(self) -> None:
+        self.closed = True
 
 
 # ── build_preview ────────────────────────────────
@@ -94,6 +104,65 @@ def test_build_preview_duplicate_names_matched_by_sheet_employee_id(tmp_path):
         ("김민지(3)", "0000003", None, True),
         ("이영희", "0000004", None, False),
     ]
+
+
+def test_build_preview_encrypted_workbook_with_roster_inside_uses_same_password(tmp_path):
+    plain = create_payroll_workbook(tmp_path / "원본.xlsx", roster_rows=fake_roster_rows())
+    workbook = encrypt_workbook(plain, tmp_path / "2026년 10월 급여대장.xlsx")
+
+    preview = build_preview(workbook, workbook, "직원명부", workbook_password=FAKE_FILE_PASSWORD)
+
+    assert len(preview.roster_match.matched) == 3
+    assert preview.workbook_password == FAKE_FILE_PASSWORD
+    assert FAKE_FILE_PASSWORD not in repr(preview)
+
+
+def test_build_preview_encrypted_separate_roster_uses_roster_password(tmp_path):
+    payroll = create_payroll_workbook(tmp_path / "급여대장.xlsx")
+    plain_roster = create_roster_workbook(tmp_path / "원본 명부.xlsx", fake_roster_rows())
+    roster = encrypt_workbook(plain_roster, tmp_path / "명부.xlsx", password="roster-pass")
+
+    preview = build_preview(payroll, roster, roster_password="roster-pass")
+
+    assert len(preview.roster_match.matched) == 3
+    assert preview.workbook_password is None
+
+
+# ── run_generation ───────────────────────────────
+
+
+def test_run_generation_encrypted_workbook_uses_temp_copy_and_closes_first(tmp_path):
+    plain = create_payroll_workbook(tmp_path / "원본.xlsx", roster_rows=fake_roster_rows())
+    workbook = encrypt_workbook(plain, tmp_path / "급여대장.xlsx")
+    preview = build_preview(workbook, workbook, "직원명부", workbook_password=FAKE_FILE_PASSWORD)
+    converter = FakeConverter()
+
+    report = run_generation(
+        preview, preview.roster_match.matched, 10, tmp_path / "out", lambda: converter
+    )
+
+    assert len(report.succeeded) == 3
+    assert converter.closed
+    assert converter.workbook_paths[0] != workbook
+    assert all(converter.workbook_existed)  # 변환하는 동안에는 사본이 있었다
+    assert not converter.workbook_paths[0].parent.exists()  # 푼 사본은 폴더째 삭제
+
+
+def test_run_generation_plain_workbook_uses_original_and_closes_on_crash(tmp_path):
+    workbook = create_payroll_workbook(tmp_path / "급여대장.xlsx", roster_rows=fake_roster_rows())
+    preview = build_preview(workbook, workbook, "직원명부")
+    converter = FakeConverter()
+
+    def broken_generate(*args, **kwargs):
+        raise RuntimeError
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("payslip.core.pipeline.generate_payslips", broken_generate)
+        with pytest.raises(RuntimeError):
+            run_generation(preview, [], 10, tmp_path / "out", lambda: converter)
+
+    assert converter.closed
+    assert workbook.exists()
 
 
 # ── generate_payslips ────────────────────────────

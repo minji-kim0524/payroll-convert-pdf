@@ -8,12 +8,14 @@
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
+from msoffcrypto.format.ooxml import OOXMLFile
 from openpyxl import Workbook
 from pypdf import PdfWriter
 
 FAKE_EMPLOYEES = ("김철수", "이영희", "박민수")
 ROSTER_HEADER = ("이름", "주민등록번호")
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FAKE_FILE_PASSWORD = "test-pass"  # 테스트용 엑셀 파일 암호
 
 
 def fake_resident_number(sequence: int, birth_date: str = "000000") -> str:
@@ -79,6 +81,13 @@ def create_roster_workbook(
     _fill_roster_sheet(sheet, rows, header)
     workbook.save(path)
     return path
+
+
+def encrypt_workbook(source: Path, destination: Path, password: str = FAKE_FILE_PASSWORD) -> Path:
+    """엑셀의 '암호로 보호'처럼 암호를 건 사본을 만든다."""
+    with source.open("rb") as plain, destination.open("wb") as output:
+        OOXMLFile(plain).encrypt(password, output)
+    return destination
 
 
 def write_blank_pdf(path: Path) -> Path:

@@ -9,15 +9,23 @@ import tkinter as tk
 from pathlib import Path
 
 import pytest
-from make_fixtures import create_payroll_workbook, fake_roster_rows
+from make_fixtures import (
+    FAKE_FILE_PASSWORD,
+    create_payroll_workbook,
+    create_roster_workbook,
+    encrypt_workbook,
+    fake_roster_rows,
+)
 
 from payslip.ui import drop_zone
 from payslip.ui.app import create_root
 from payslip.ui.drop_zone import (
     NO_FILE_DROP_TEXT,
     NO_FILE_TEXT,
+    PASSWORD_MASK,
     ROSTER_SEPARATE,
     FileSelectFrame,
+    FileSelection,
     is_file_drop_available,
     parse_dropped_paths,
     pick_excel_file,
@@ -62,6 +70,33 @@ def shown_errors(monkeypatch) -> list[str]:
         drop_zone.messagebox, "showerror", lambda title, message, **kwargs: errors.append(title)
     )
     return errors
+
+
+@pytest.fixture
+def shown_warnings(monkeypatch) -> list[str]:
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        drop_zone.messagebox, "showwarning", lambda title, message, **kwargs: warnings.append(title)
+    )
+    return warnings
+
+
+def _answer_passwords(monkeypatch, answers: list[str | None]) -> list[dict]:
+    """암호 입력 창에 answers를 차례로 입력한 것처럼 한다. 각 창의 옵션을 돌려준다."""
+    asked: list[dict] = []
+    remaining = iter(answers)
+
+    def fake_askstring(title, prompt, **kwargs):
+        asked.append({"prompt": prompt, **kwargs})
+        return next(remaining)
+
+    monkeypatch.setattr(drop_zone.simpledialog, "askstring", fake_askstring)
+    return asked
+
+
+@pytest.fixture
+def encrypted_workbook(workbook, tmp_path) -> Path:
+    return encrypt_workbook(workbook, tmp_path / "암호 급여대장.xlsx")
 
 
 def _next_enabled(frame: FileSelectFrame) -> bool:
@@ -156,25 +191,25 @@ def test_drop_workbook_selects_workbook_and_roster_sheet(plain_root, workbook):
 
 def test_drop_workbook_then_next_passes_paths(plain_root, workbook):
     received = []
-    frame = FileSelectFrame(plain_root, on_next=lambda *args: received.append(args))
+    frame = FileSelectFrame(plain_root, on_next=received.append)
 
     frame.drop_workbook([workbook])
     frame._go_next()
 
-    assert received == [(workbook, workbook, "직원명부")]
+    assert received == [FileSelection(workbook, workbook, "직원명부")]
 
 
 def test_drop_roster_switches_to_separate_file(plain_root, workbook, tmp_path):
     roster = create_payroll_workbook(tmp_path / "명부.xlsx", roster_rows=fake_roster_rows())
     received = []
-    frame = FileSelectFrame(plain_root, on_next=lambda *args: received.append(args))
+    frame = FileSelectFrame(plain_root, on_next=received.append)
     frame.drop_workbook([workbook])
 
     frame.drop_roster([roster])
     frame._go_next()
 
     assert frame._roster_location.get() == ROSTER_SEPARATE
-    assert received == [(workbook, roster, None)]
+    assert received == [FileSelection(workbook, roster, None)]
 
 
 def test_drop_workbook_not_excel_shows_error_and_keeps_state(plain_root, tmp_path, shown_errors):
@@ -196,3 +231,84 @@ def test_drop_workbook_broken_file_shows_error(plain_root, tmp_path, shown_error
 
     assert shown_errors == ["파일을 열 수 없습니다"]
     assert not _next_enabled(frame)
+
+
+# ── 암호가 걸린 파일 ─────────────────────────────
+
+
+def test_drop_encrypted_workbook_asks_password_and_passes_it(
+    plain_root, encrypted_workbook, monkeypatch
+):
+    asked = _answer_passwords(monkeypatch, [FAKE_FILE_PASSWORD])
+    received = []
+    frame = FileSelectFrame(plain_root, on_next=received.append)
+
+    frame.drop_workbook([encrypted_workbook])
+    frame._go_next()
+
+    assert len(asked) == 1
+    assert asked[0]["show"] == PASSWORD_MASK
+    assert "암호 급여대장.xlsx" in asked[0]["prompt"]
+    assert frame._roster_sheet.get() == "직원명부"
+    assert received == [
+        FileSelection(
+            encrypted_workbook,
+            encrypted_workbook,
+            "직원명부",
+            workbook_password=FAKE_FILE_PASSWORD,
+            roster_password=FAKE_FILE_PASSWORD,
+        )
+    ]
+
+
+def test_drop_encrypted_workbook_wrong_password_asks_again(
+    plain_root, encrypted_workbook, monkeypatch, shown_warnings
+):
+    asked = _answer_passwords(monkeypatch, ["wrong", FAKE_FILE_PASSWORD])
+    frame = FileSelectFrame(plain_root, on_next=lambda selection: None)
+
+    frame.drop_workbook([encrypted_workbook])
+
+    assert len(asked) == 2
+    assert shown_warnings == ["암호가 맞지 않습니다"]
+    assert _next_enabled(frame)
+
+
+def test_drop_encrypted_workbook_cancel_keeps_state(plain_root, encrypted_workbook, monkeypatch):
+    _answer_passwords(monkeypatch, [None])
+    frame = FileSelectFrame(plain_root, on_next=lambda selection: None)
+
+    frame.drop_workbook([encrypted_workbook])
+
+    assert frame._workbook_text.get() == NO_FILE_TEXT
+    assert not _next_enabled(frame)
+
+
+def test_drop_encrypted_roster_asks_its_own_password(plain_root, workbook, tmp_path, monkeypatch):
+    plain_roster = create_roster_workbook(tmp_path / "원본 명부.xlsx", fake_roster_rows())
+    roster = encrypt_workbook(plain_roster, tmp_path / "명부.xlsx", password="roster-pass")
+    _answer_passwords(monkeypatch, ["roster-pass"])
+    received = []
+    frame = FileSelectFrame(plain_root, on_next=received.append)
+    frame.drop_workbook([workbook])
+
+    frame.drop_roster([roster])
+    frame._go_next()
+
+    assert received[0].workbook_password is None
+    assert received[0].roster_password == "roster-pass"
+
+
+def test_drop_plain_workbook_does_not_ask_password(plain_root, workbook, monkeypatch):
+    asked = _answer_passwords(monkeypatch, [])
+    frame = FileSelectFrame(plain_root, on_next=lambda selection: None)
+
+    frame.drop_workbook([workbook])
+
+    assert asked == []
+
+
+def test_file_selection_repr_hides_passwords(workbook):
+    selection = FileSelection(workbook, workbook, None, "secret-1", "secret-2")
+
+    assert "secret" not in repr(selection)
