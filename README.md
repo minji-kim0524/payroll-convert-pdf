@@ -1,5 +1,7 @@
 # payroll-convert-pdf
 
+[![Windows](https://github.com/minji-kim0524/payroll-convert-pdf/actions/workflows/windows.yml/badge.svg)](https://github.com/minji-kim0524/payroll-convert-pdf/actions/workflows/windows.yml)
+
 엑셀 급여대장의 **직원별 시트를 각각 PDF 급여명세서로 만들고, 주민등록번호 뒷자리 7자리로 암호를 거는** 데스크톱 프로그램입니다.
 
 - 급여대장을 고르면 시트 이름을 읽어 주민번호 명부와 맞춰 봅니다.
@@ -160,12 +162,25 @@ python tests/make_fixtures.py
 ### 코드 검사
 
 ```bash
-ruff check src tests
+ruff check src tests scripts
 ```
 
 ```bash
-ruff format src tests
+ruff format src tests scripts
 ```
+
+### Windows 자동 테스트 (GitHub Actions)
+
+main에 push하거나 pull request를 올리면 [.github/workflows/windows.yml](.github/workflows/windows.yml)이 GitHub의 Windows PC에서 아래를 돌립니다. Actions 탭에서 "Run workflow"로 직접 돌릴 수도 있습니다.
+
+| 작업 | 확인하는 것 |
+| --- | --- |
+| 테스트 (Python 3.11, 3.13) | ruff, 전체 테스트, 화면·끌어다 놓기(tkdnd) 테스트가 건너뛰지 않고 도는지, Excel이 없을 때 고르는 변환기 |
+| LibreOffice 변환 | LibreOffice를 설치해 Windows 설치 경로에서 찾는지, 실제 변환 테스트까지 모두 통과하는지 |
+| 실행 파일 빌드 | `scripts\build_exe.bat`을 그대로 돌리고, 만든 `.exe`가 켜져 프로그램 창이 뜨는지. 만든 `.exe`는 7일 동안 내려받을 수 있습니다. |
+
+- GitHub의 Windows PC에는 Microsoft Excel이 없어서 Excel 변환은 가짜 Excel로만 확인합니다.
+- 환경이 없어서 건너뛴 테스트가 허용한 수보다 많으면 `scripts/check_skipped_tests.py`가 실패로 처리합니다. 통과했는데 실제로는 확인하지 않은 경우를 막기 위해서입니다.
 
 ### 폴더 구조
 
@@ -187,4 +202,4 @@ docs/            # 기획·검토 문서, 사용 안내서, Windows 확인 체�
 - LibreOffice로 만든 PDF는 Excel과 모양이 다를 수 있어, 실제 급여대장으로 비교가 필요합니다.
 - 파일 끌어다 놓기는 테스트에서 놓였을 때의 처리만 확인했고, 실제 마우스로 끌어 놓는 동작은 Windows·Mac에서 직접 확인이 필요합니다.
 - 파일 암호는 엑셀의 "암호로 보호"(열기 암호)만 지원합니다. 시트 보호·통합 문서 구조 보호는 PDF 변환에 영향이 없어 따로 다루지 않습니다.
-- 실행 파일 빌드 스크립트는 Mac에서 같은 옵션으로만 시험했습니다. Windows에서 만든 `.exe`는 아직 확인하지 않았습니다.
+- Windows 테스트·LibreOffice 변환·`.exe` 빌드는 GitHub Actions에서 자동으로 확인합니다. 실제 Excel 변환과 백신 반응은 담당자 PC에서 직접 확인해야 합니다.
