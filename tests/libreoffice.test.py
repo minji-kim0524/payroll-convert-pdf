@@ -188,7 +188,7 @@ def test_convert_runs_headless_with_only_target_sheet(payroll, tmp_path, fake_so
     LibreOfficeConverter(soffice_path=Path("/fake/soffice")).convert(payroll, "이영희", output)
 
     command = fake_soffice.commands[0]
-    assert command[0] == "/fake/soffice"
+    assert command[0] == str(Path("/fake/soffice"))  # Windows에서는 \fake\soffice
     assert "--headless" in command
     assert command[command.index("--convert-to") + 1] == "pdf"
     assert any(part.startswith("-env:UserInstallation=file://") for part in command)
