@@ -5,6 +5,7 @@ PDF 생성은 오래 걸리므로 별도 스레드에서 돌리고, 진행 상�
 """
 
 import queue
+import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable
@@ -37,8 +38,13 @@ class App:
         self._events: queue.Queue[tuple] = queue.Queue()
         self._current: ttk.Frame | None = None
         self._progress_frame: ProgressFrame | None = None
+        self._is_generating = False
 
         root.title(WINDOW_TITLE)
+        # 만드는 중에 창을 닫으면 화면 없는 Excel과 암호를 푼 임시 파일이 남을 수 있어 막는다.
+        root.protocol("WM_DELETE_WINDOW", self.request_close)
+        if sys.platform == "darwin":
+            root.createcommand("::tk::mac::Quit", self.request_close)  # Cmd+Q
         root.geometry(WINDOW_SIZE)
         root.minsize(600, 480)
         style = ttk.Style(root)
@@ -48,6 +54,21 @@ class App:
     @property
     def current_frame(self) -> ttk.Frame | None:
         return self._current
+
+    @property
+    def is_generating(self) -> bool:
+        return self._is_generating
+
+    def request_close(self) -> None:
+        """창 닫기. 만드는 중이면 닫지 않고, 끝날 때까지 기다려 달라고 안내한다."""
+        if self._is_generating:
+            messagebox.showinfo(
+                "아직 만드는 중입니다",
+                "급여명세서를 다 만들 때까지 기다려 주세요. 끝나면 창을 닫을 수 있습니다.",
+                parent=self.root,
+            )
+            return
+        self.root.destroy()
 
     def _show(self, frame: ttk.Frame) -> None:
         if self._current is not None:
@@ -90,6 +111,7 @@ class App:
         self, employees: list[MatchedEmployee], pay_period: int, output_dir: Path
     ) -> None:
         preview = self._current_preview()
+        self._is_generating = True
         self._progress_frame = ProgressFrame(self.root, total=len(employees))
         self._show(self._progress_frame)
 
@@ -110,7 +132,8 @@ class App:
             else:
                 self._events.put(("done", report, output_dir))
 
-        threading.Thread(target=work, daemon=True).start()
+        # daemon이 아닌 스레드라, 프로그램이 끝나려 해도 정리(finally)까지 마친 뒤에 끝난다.
+        threading.Thread(target=work).start()
         self.root.after(QUEUE_POLL_MS, self._poll_events)
 
     def _current_preview(self) -> Preview:
@@ -128,9 +151,11 @@ class App:
             if kind == "progress" and self._progress_frame is not None:
                 self._progress_frame.update_progress(*event[1:])
             elif kind == "done":
+                self._is_generating = False
                 self.show_result(event[1], event[2])
                 return
             elif kind == "error":
+                self._is_generating = False
                 messagebox.showerror(
                     "생성 중 오류가 발생했습니다",
                     f"작업을 끝내지 못했습니다({event[1]}). 처음부터 다시 시도해 주세요.",

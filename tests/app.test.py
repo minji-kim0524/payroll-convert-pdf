@@ -17,6 +17,7 @@ from make_fixtures import (
 from tk_helpers import make_hidden_root
 
 from payslip.core.roster import MatchedEmployee
+from payslip.ui import app as app_module
 from payslip.ui.app import App
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.preview import PreviewFrame
@@ -103,3 +104,29 @@ def test_app_encrypted_workbook_converts_from_deleted_temp_copy(root, tmp_path):
     assert not used_copy.exists()  # 끝난 뒤 사본은 지웠다
     assert converter.closed
     assert [path.name for path in output_dir.iterdir()] == ["10월 급여명세서(김철수).pdf"]
+
+
+def test_app_close_blocked_while_generating_then_allowed(root, tmp_path, monkeypatch):
+    workbook = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
+    )
+    shown: list[str] = []
+    monkeypatch.setattr(
+        app_module.messagebox, "showinfo", lambda title, *args, **kwargs: shown.append(title)
+    )
+    destroyed: list[bool] = []
+    app = App(root, converter_factory=BlankPdfConverter)
+    monkeypatch.setattr(root, "destroy", lambda: destroyed.append(True))
+
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+    app.start_generate([MatchedEmployee("김철수", "0000001")], 10, tmp_path / "out")
+    app.request_close()  # 만드는 중
+
+    assert shown == ["아직 만드는 중입니다"]
+    assert destroyed == []
+
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+    app.request_close()  # 끝난 뒤
+
+    assert not app.is_generating
+    assert destroyed == [True]
