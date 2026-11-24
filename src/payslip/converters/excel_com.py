@@ -6,6 +6,10 @@
 
 Excel 조작(COM)은 Excel을 띄운 스레드에서만 할 수 있다. 그래서 convert()와 close()는
 변환기를 만든 스레드(화면의 생성 스레드)에서 부른다.
+
+급여대장이 시트 여러 개를 묶어(그룹으로) 선택한 채 저장되어 있으면, Excel이 묶인 시트를
+한 PDF로 함께 내보낼 수 있다. 다른 직원의 명세서가 섞이지 않도록 내보내기 전에 대상 시트만
+선택하고, 내보낸 뒤에는 PDF 쪽 수가 그 시트의 인쇄 쪽 수보다 많지 않은지 확인한다.
 """
 
 import importlib.util
@@ -13,6 +17,9 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
 from payslip.converters.base import ConversionError
 
@@ -45,6 +52,8 @@ class ExcelConverter:
             # 숨긴 시트는 내보낼 수 없어서 보이게 바꾼다. 읽기 전용이라 원본에는 저장되지 않는다.
             if sheet.Visible != _XL_SHEET_VISIBLE:
                 sheet.Visible = _XL_SHEET_VISIBLE
+            # 묶인 시트를 풀고 대상 시트만 선택한다. 실패해도 아래 쪽 수 검사가 막는다.
+            _quietly(lambda: sheet.Select(True))
             sheet.ExportAsFixedFormat(
                 Type=_XL_TYPE_PDF,
                 Filename=str(output_path),
@@ -59,6 +68,7 @@ class ExcelConverter:
             ) from error
         if not output_path.is_file():
             raise ConversionError("Excel이 PDF 파일을 만들지 않았습니다.")
+        _check_only_target_sheet(sheet, output_path)
 
     def close(self) -> None:
         """열어 둔 급여대장을 저장하지 않고 닫고, 이 변환기가 띄운 Excel을 끝낸다."""
@@ -119,6 +129,35 @@ def is_excel_installed() -> bool:
             return True
     except OSError:
         return False
+
+
+def _check_only_target_sheet(sheet: Any, output_path: Path) -> None:
+    """PDF 쪽 수가 시트의 인쇄 쪽 수보다 많으면 다른 시트가 섞인 것으로 보고 PDF를 지운다.
+
+    Excel이 인쇄 쪽 수를 알려 주지 못하면(오래된 Excel 등) 검사하지 않는다.
+    """
+    expected = _printed_page_count(sheet)
+    if expected is None:
+        return
+    try:
+        actual = len(PdfReader(output_path).pages)
+    except (PdfReadError, OSError) as error:
+        output_path.unlink(missing_ok=True)
+        raise ConversionError("Excel이 만든 PDF를 읽지 못했습니다.") from error
+    if actual > expected:
+        output_path.unlink(missing_ok=True)
+        raise ConversionError(
+            "다른 시트가 함께 들어간 것 같아 만들지 않았습니다. 급여대장에서 시트 묶음(그룹)을 "
+            "풀고 저장한 뒤 다시 시도해 주세요."
+        )
+
+
+def _printed_page_count(sheet: Any) -> int | None:
+    try:
+        count = int(sheet.PageSetup.Pages.Count)
+    except Exception:  # Excel 2007 이하에는 Pages가 없다
+        return None
+    return count if count > 0 else None
 
 
 def _find_sheet(workbook: Any, sheet_name: str) -> Any:
