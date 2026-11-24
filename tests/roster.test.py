@@ -327,13 +327,32 @@ def test_match_employees_duplicate_name_unknown_employee_id_reports_duplicated()
     assert result.duplicated == ("김민지",)
 
 
-def test_match_employees_two_sheets_same_employee_id_second_reported_duplicated():
+def test_match_employees_two_sheets_same_employee_id_both_reported_shared():
     result = match_employees(
         ["김민지", "김민지(2)"], TWO_KIMS_DIFFERENT_BIRTH, {"김민지": "1023", "김민지(2)": "1023"}
     )
 
-    assert [e.sheet_name for e in result.matched] == ["김민지"]
-    assert result.duplicated == ("김민지(2)",)
+    # 사번을 잘못 적은 쪽이 앞 시트일 수도 있으므로 어느 쪽도 만들지 않는다
+    assert result.matched == ()
+    assert result.shared == ("김민지", "김민지(2)")
+    assert result.has_problems
+
+
+def test_match_employees_sheets_differing_only_in_spaces_reported_shared():
+    result = match_employees(
+        ["김민지", "이영희", "김 민지"],
+        [RosterEntry("김민지", "0000001"), RosterEntry("이영희", "0000002")],
+    )
+
+    assert [e.sheet_name for e in result.matched] == ["이영희"]
+    assert result.shared == ("김민지", "김 민지")
+
+
+def test_match_employees_shared_takes_priority_over_invalid_password():
+    result = match_employees(["김민지", "김 민지"], [RosterEntry("김민지", None)])
+
+    assert result.shared == ("김민지", "김 민지")
+    assert result.invalid == ()
 
 
 def test_match_employees_numbered_sheet_without_duplicate_name_reports_missing():

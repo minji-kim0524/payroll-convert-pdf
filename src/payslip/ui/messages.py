@@ -11,7 +11,9 @@ from payslip.core.roster import MatchedEmployee
 def format_preview_summary(preview: Preview) -> str:
     """미리보기 맨 위에 보여 줄 한 줄 요약."""
     match = preview.roster_match
-    problem_count = len(match.missing) + len(match.duplicated) + len(match.invalid)
+    problem_count = (
+        len(match.missing) + len(match.duplicated) + len(match.invalid) + len(match.shared)
+    )
     summary = (
         f"직원 시트 {len(preview.sheets.employee_sheets)}개 · 명부와 일치 {len(match.matched)}명"
     )
@@ -27,6 +29,10 @@ def format_problem_lines(preview: Preview) -> list[str]:
     lines += [
         f"명부에 같은 이름이 여러 명인데 시트의 사번으로 구분하지 못함: {name}"
         for name in match.duplicated
+    ]
+    lines += [
+        f"명부의 같은 사람에게 시트가 여러 개 짝지어짐(시트 이름·사번 확인 필요): {name}"
+        for name in match.shared
     ]
     phone_needed = [employee for employee in match.matched if employee.needs_phone_suffix]
     if phone_needed:

@@ -11,7 +11,7 @@
 
 import dataclasses
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -74,10 +74,11 @@ class RosterMatch:
     missing: tuple[str, ...]  # 명부에 이름이 없는 시트
     duplicated: tuple[str, ...]  # 명부에 같은 이름이 2명 이상인 시트 (동명이인)
     invalid: tuple[str, ...]  # 명부에 있으나 주민번호 형식이 잘못된 시트
+    shared: tuple[str, ...] = ()  # 명부의 같은 사람에게 둘 이상 짝지어진 시트
 
     @property
     def has_problems(self) -> bool:
-        return bool(self.missing or self.duplicated or self.invalid)
+        return bool(self.missing or self.duplicated or self.invalid or self.shared)
 
 
 def load_roster(
@@ -230,37 +231,46 @@ def match_employees(
     명부에 같은 이름이 여러 명이면 sheet_employee_ids(시트 이름 → 시트 안의 사번)로
     명부의 누구인지 찾는다. '김민지(2)'처럼 번호가 붙은 시트도 '김민지'로 본다.
     사번으로 한 명을 정하지 못하면 어느 쪽 주민번호인지 알 수 없으므로 duplicated로 보낸다.
+    명부의 한 사람에게 시트가 둘 이상 짝지어지면(예: '김민지'와 '김 민지', 같은 사번이 적힌
+    동명이인 시트) 어느 시트가 그 사람 것인지 알 수 없으므로 모두 shared로 보낸다.
     """
     entries_by_name = _group_by_name(entries)
     sheet_employee_ids = sheet_employee_ids or {}
 
-    matched: list[MatchedEmployee] = []
     missing: list[str] = []
     duplicated: list[str] = []
-    invalid: list[str] = []
-    used: list[RosterEntry] = []  # 이미 다른 시트에 짝지은 동명이인
+    found_entries: list[tuple[str, RosterEntry, list[RosterEntry]]] = []
     for sheet_name in sheet_names:
         candidates = _candidates_for_sheet(sheet_name, entries_by_name)
         if not candidates:
             missing.append(sheet_name)
             continue
         if len(candidates) == 1:
-            entry = candidates[0]
+            found_entries.append((sheet_name, candidates[0], candidates))
+            continue
+        found = _pick_by_employee_id(candidates, sheet_employee_ids.get(sheet_name))
+        if found is None:
+            duplicated.append(sheet_name)
         else:
-            found = _pick_by_employee_id(candidates, sheet_employee_ids.get(sheet_name))
-            if found is None or any(found is other for other in used):
-                duplicated.append(sheet_name)
-                continue
-            entry = found
-            used.append(entry)
+            found_entries.append((sheet_name, found, candidates))
 
-        if entry.password is None:
+    # 명부의 같은 줄(같은 객체)에 짝지어진 시트 수. 내용이 같은 두 줄은 서로 다른 사람으로 본다.
+    sheet_counts = Counter(id(entry) for _, entry, _ in found_entries)
+    matched: list[MatchedEmployee] = []
+    invalid: list[str] = []
+    shared: list[str] = []
+    for sheet_name, entry, candidates in found_entries:
+        if sheet_counts[id(entry)] > 1:
+            shared.append(sheet_name)
+        elif entry.password is None:
             invalid.append(sheet_name)
         elif len(candidates) == 1:
             matched.append(MatchedEmployee(sheet_name, entry.password))
         else:
             matched.append(_matched_duplicate(sheet_name, entry, entry.password, candidates))
-    return RosterMatch(tuple(matched), tuple(missing), tuple(duplicated), tuple(invalid))
+    return RosterMatch(
+        tuple(matched), tuple(missing), tuple(duplicated), tuple(invalid), tuple(shared)
+    )
 
 
 def _matched_duplicate(

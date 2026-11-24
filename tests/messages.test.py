@@ -55,6 +55,22 @@ def test_format_problem_lines_each_problem_has_reason():
     ]
 
 
+def test_format_problem_lines_shared_sheets_listed_and_counted():
+    base = make_preview(matched=(), excluded=())
+    preview = Preview(
+        base.workbook_path,
+        SheetSelection(("김민지", "김 민지"), ()),
+        RosterMatch((), (), (), (), ("김민지", "김 민지")),
+        10,
+    )
+
+    assert format_problem_lines(preview) == [
+        "명부의 같은 사람에게 시트가 여러 개 짝지어짐(시트 이름·사번 확인 필요): 김민지",
+        "명부의 같은 사람에게 시트가 여러 개 짝지어짐(시트 이름·사번 확인 필요): 김 민지",
+    ]
+    assert format_preview_summary(preview).endswith("확인 필요 2명")
+
+
 def test_format_problem_lines_nothing_to_report_returns_empty():
     assert format_problem_lines(make_preview(excluded=())) == []
 
