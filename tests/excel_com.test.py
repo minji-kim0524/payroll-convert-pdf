@@ -8,7 +8,7 @@ import types
 from pathlib import Path
 
 import pytest
-from make_fixtures import write_blank_pdf
+from pypdf import PdfWriter
 
 from payslip.converters import excel_com
 from payslip.converters.base import ConversionError
@@ -19,19 +19,50 @@ XL_SHEET_VISIBLE = -1
 
 
 class FakeSheet:
-    def __init__(self, name: str, visible: int = XL_SHEET_VISIBLE, fail: bool = False):
+    """가짜 시트. printed_pages를 주면 PageSetup.Pages.Count로 인쇄 쪽 수를 알려 준다.
+
+    grouped_pages는 묶인 시트가 함께 내보내질 때 PDF에 더 들어가는 쪽 수다.
+    Select로 묶음을 풀면 더 들어가지 않는다. (can_select=False면 Select가 실패한다)
+    """
+
+    def __init__(
+        self,
+        name: str,
+        visible: int = XL_SHEET_VISIBLE,
+        fail: bool = False,
+        printed_pages: int | None = None,
+        grouped_pages: int = 0,
+        can_select: bool = True,
+    ):
         self.Name = name
         self.Visible = visible
         self.fail = fail
+        self.grouped_pages = grouped_pages
+        self.can_select = can_select
+        self.calls: list[str] = []
         self.exports: list[dict] = []
+        if printed_pages is not None:
+            self.PageSetup = types.SimpleNamespace(Pages=types.SimpleNamespace(Count=printed_pages))
+
+    def Select(self, replace=True):
+        if not self.can_select:
+            raise RuntimeError("선택할 수 없음")
+        self.calls.append(f"Select({replace})")
+        if replace:
+            self.grouped_pages = 0
 
     def ExportAsFixedFormat(self, **options):
         if not self.Visible == XL_SHEET_VISIBLE:
             raise RuntimeError("숨긴 시트는 내보낼 수 없음")
         if self.fail:
             raise RuntimeError("인쇄할 내용 없음")
+        self.calls.append("Export")
         self.exports.append(options)
-        write_blank_pdf(Path(options["Filename"]))
+        writer = PdfWriter()
+        for _ in range(1 + self.grouped_pages):
+            writer.add_blank_page(width=200, height=200)
+        with Path(options["Filename"]).open("wb") as output:
+            writer.write(output)
 
 
 class FakeWorkbook:
@@ -131,6 +162,54 @@ def test_convert_other_workbook_closes_previous_without_saving(converter, excel,
 
 def test_convert_hidden_sheet_made_visible_before_export(tmp_path):
     excel = FakeExcel({"급여대장.xlsx": [FakeSheet("김철수", visible=XL_SHEET_HIDDEN)]})
+    output = tmp_path / "out.pdf"
+
+    ExcelConverter(start_excel=lambda: excel).convert(tmp_path / "급여대장.xlsx", "김철수", output)
+
+    assert output.is_file()
+
+
+def test_convert_selects_only_target_sheet_before_export(converter, excel, tmp_path):
+    converter.convert(tmp_path / "급여대장.xlsx", "이영희", tmp_path / "out.pdf")
+
+    assert sheet_of(excel, "이영희").calls == ["Select(True)", "Export"]
+
+
+def test_convert_grouped_sheets_ungrouped_by_select(tmp_path):
+    sheet = FakeSheet("김철수", printed_pages=1, grouped_pages=2)
+    excel = FakeExcel({"급여대장.xlsx": [sheet, FakeSheet("이영희")]})
+    output = tmp_path / "out.pdf"
+
+    ExcelConverter(start_excel=lambda: excel).convert(tmp_path / "급여대장.xlsx", "김철수", output)
+
+    assert output.is_file()
+
+
+def test_convert_extra_pages_from_other_sheets_rejected_and_deleted(tmp_path):
+    sheet = FakeSheet("김철수", printed_pages=1, grouped_pages=1, can_select=False)
+    excel = FakeExcel({"급여대장.xlsx": [sheet, FakeSheet("이영희")]})
+    output = tmp_path / "out.pdf"
+
+    with pytest.raises(ConversionError, match="시트 묶음"):
+        ExcelConverter(start_excel=lambda: excel).convert(
+            tmp_path / "급여대장.xlsx", "김철수", output
+        )
+    assert not output.exists()  # 다른 직원 내용이 섞인 PDF를 남기지 않는다
+
+
+def test_convert_page_count_matches_printed_pages_succeeds(tmp_path):
+    sheet = FakeSheet("김철수", printed_pages=1, can_select=False)
+    excel = FakeExcel({"급여대장.xlsx": [sheet]})
+    output = tmp_path / "out.pdf"
+
+    ExcelConverter(start_excel=lambda: excel).convert(tmp_path / "급여대장.xlsx", "김철수", output)
+
+    assert output.is_file()
+
+
+def test_convert_unknown_printed_pages_skips_page_check(tmp_path):
+    sheet = FakeSheet("김철수", grouped_pages=1, can_select=False)  # 오래된 Excel: Pages 없음
+    excel = FakeExcel({"급여대장.xlsx": [sheet]})
     output = tmp_path / "out.pdf"
 
     ExcelConverter(start_excel=lambda: excel).convert(tmp_path / "급여대장.xlsx", "김철수", output)
