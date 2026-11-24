@@ -4,10 +4,10 @@
 화면을 띄울 수 없는 환경(디스플레이 없는 서버 등)에서는 건너뛴다.
 """
 
-import tkinter as tk
 from pathlib import Path
 
 import pytest
+from tk_helpers import make_hidden_root
 
 from payslip.core.pipeline import Preview
 from payslip.core.roster import MatchedEmployee, RosterMatch
@@ -23,11 +23,7 @@ LEE = MatchedEmployee("이영희", "0000004")
 
 @pytest.fixture
 def root():
-    try:
-        window = tk.Tk()
-    except tk.TclError:
-        pytest.skip("화면을 띄울 수 없는 환경입니다.")
-    window.withdraw()
+    window = make_hidden_root()
     yield window
     window.destroy()
 

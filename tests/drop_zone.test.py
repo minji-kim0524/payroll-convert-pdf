@@ -16,6 +16,7 @@ from make_fixtures import (
     encrypt_workbook,
     fake_roster_rows,
 )
+from tk_helpers import make_hidden_root
 
 from payslip.ui import drop_zone
 from payslip.ui.app import create_root
@@ -33,12 +34,7 @@ from payslip.ui.drop_zone import (
 
 
 def _make_root(factory):
-    try:
-        window = factory()
-    except tk.TclError:
-        pytest.skip("화면을 띄울 수 없는 환경입니다.")
-    window.withdraw()
-    return window
+    return make_hidden_root(factory)
 
 
 @pytest.fixture
