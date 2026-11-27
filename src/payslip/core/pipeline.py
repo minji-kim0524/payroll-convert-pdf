@@ -50,10 +50,11 @@ class Failure:
 
 @dataclass(frozen=True)
 class Report:
-    """일괄 생성 결과."""
+    """일괄 생성 결과. succeeded_sheet_names는 succeeded와 같은 순서의 시트 이름이다."""
 
     succeeded: tuple[Path, ...]
     failed: tuple[Failure, ...]
+    succeeded_sheet_names: tuple[str, ...] = ()
 
 
 def build_preview(
@@ -115,6 +116,7 @@ def generate_payslips(
     total = len(employees)
     output_dir.mkdir(parents=True, exist_ok=True)
     succeeded: list[Path] = []
+    succeeded_sheet_names: list[str] = []
     failed: list[Failure] = []
 
     with tempfile.TemporaryDirectory(prefix="payslip-") as temp_dir:
@@ -147,12 +149,13 @@ def generate_payslips(
                 )
             else:
                 succeeded.append(destination)
+                succeeded_sheet_names.append(employee.sheet_name)
             finally:
                 plain_pdf.unlink(missing_ok=True)
 
     if on_progress:
         on_progress(total, total, None)
-    return Report(tuple(succeeded), tuple(failed))
+    return Report(tuple(succeeded), tuple(failed), tuple(succeeded_sheet_names))
 
 
 def run_generation(

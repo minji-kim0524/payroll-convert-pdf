@@ -8,6 +8,10 @@ PDF_FILENAME_TEMPLATE = "{month}월 급여명세서({name}).pdf"
 # 예: "10월 급여명세서"
 OUTPUT_DIRNAME_TEMPLATE = "{month}월 급여명세서"
 
+# 결과 압축 파일 안에 넣을 생성 결과 목록(엑셀)의 이름과 칸 제목.
+RESULT_LIST_FILENAME = "생성 결과.xlsx"
+RESULT_LIST_HEADERS = ("시트(직원)", "파일 이름", "결과", "이유")
+
 # Windows 파일명에 쓸 수 없는 문자. 파일명을 만들 때 제거한다.
 FORBIDDEN_FILENAME_CHARS = '\\/:*?"<>|'
 

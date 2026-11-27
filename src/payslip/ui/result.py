@@ -1,4 +1,6 @@
-"""④ 완료 화면: 결과 요약, 실패 건 목록, 실패한 직원만 다시 만들기, 결과 폴더 열기 버튼."""
+"""④ 완료 화면: 결과 요약, 실패 건 목록, 실패한 직원만 다시 만들기, 압축 파일로 저장,
+결과 폴더 열기 버튼.
+"""
 
 import os
 import subprocess
@@ -6,8 +8,10 @@ import sys
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
+from payslip import config
+from payslip.core.archive import ArchiveError, write_result_archive
 from payslip.core.pipeline import Report
 from payslip.ui.messages import format_report_summary
 
@@ -58,12 +62,45 @@ class ResultFrame(ttk.Frame):
             )
         open_button = ttk.Button(buttons, text="결과 폴더 열기", command=self._open_output_dir)
         open_button.pack(side="right")
+        ttk.Button(buttons, text="압축 파일로 저장…", command=self.save_archive).pack(
+            side="right", padx=(0, 8)
+        )
         if not report.succeeded:
             open_button.configure(state="disabled")
 
     @property
     def report(self) -> Report:
         return self._report
+
+    @property
+    def default_archive_name(self) -> str:
+        """저장 창에 미리 넣어 둘 이름. 예: '10월 급여명세서.zip'"""
+        return f"{self._output_dir.name}.zip"
+
+    def save_archive(self) -> None:
+        """저장할 곳을 물어, 만든 PDF와 생성 결과 목록을 압축 파일 하나로 저장한다."""
+        selected = filedialog.asksaveasfilename(
+            parent=self,
+            title="압축 파일로 저장",
+            initialdir=self._output_dir.parent,
+            initialfile=self.default_archive_name,
+            defaultextension=".zip",
+            filetypes=[("압축 파일", "*.zip")],
+        )
+        if not selected:
+            return
+        destination = Path(selected)
+        try:
+            write_result_archive(self._report, destination)
+        except ArchiveError as error:
+            messagebox.showerror("압축 파일을 저장하지 못했습니다", str(error), parent=self)
+            return
+        messagebox.showinfo(
+            "저장했습니다",
+            f"{destination}\n\nPDF {len(self._report.succeeded)}개와 생성 결과 목록"
+            f"({config.RESULT_LIST_FILENAME})을 담았습니다.",
+            parent=self,
+        )
 
     def _open_output_dir(self) -> None:
         try:
