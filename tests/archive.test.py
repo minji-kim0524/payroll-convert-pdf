@@ -9,7 +9,12 @@ from make_fixtures import write_blank_pdf
 from openpyxl import load_workbook
 
 from payslip import config
-from payslip.core.archive import ArchiveError, make_result_rows, write_result_archive
+from payslip.core.archive import (
+    ArchiveError,
+    make_archive_path,
+    make_result_rows,
+    write_result_archive,
+)
 from payslip.core.encrypt import encrypt_pdf
 from payslip.core.pipeline import Failure, Report
 
@@ -116,3 +121,48 @@ def test_make_result_rows_without_sheet_names_leaves_sheet_blank():
     rows = make_result_rows(Report((Path("a.pdf"),), ()))
 
     assert rows == [("", "a.pdf", "성공", "")]
+
+
+def test_write_result_archive_returns_saved_path(report, tmp_path):
+    destination = tmp_path / "결과.ZIP"
+
+    assert write_result_archive(report, destination) == destination
+
+
+def test_write_result_archive_pdf_name_gets_zip_suffix_and_keeps_pdf(report):
+    pdf = report.succeeded[0]
+    original = pdf.read_bytes()
+
+    saved = write_result_archive(report, pdf)
+
+    assert saved == pdf.with_name(pdf.name + ".zip")
+    assert zipfile.is_zipfile(saved)
+    assert pdf.read_bytes() == original  # 결과 PDF를 덮어쓰지 않는다
+
+
+def test_write_result_archive_same_path_as_pdf_rejected(tmp_path):
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    odd = write_blank_pdf(output_dir / "이상한 이름.zip")  # PDF 이름이 .zip으로 끝나는 경우
+
+    with pytest.raises(ArchiveError, match="같은 이름"):
+        write_result_archive(Report((odd,), (), ("김철수",)), odd)
+    assert not zipfile.is_zipfile(odd)
+
+
+def test_make_archive_path_adds_zip_only_when_missing():
+    assert make_archive_path(Path("결과")) == Path("결과.zip")
+    assert make_archive_path(Path("결과.Zip")) == Path("결과.Zip")
+    assert make_archive_path(Path("김철수.pdf")) == Path("김철수.pdf.zip")
+
+
+def test_write_result_archive_formula_like_sheet_name_stored_as_text(tmp_path):
+    destination = tmp_path / "결과.zip"
+
+    write_result_archive(Report((), (Failure('=HYPERLINK("x")', "이유"),)), destination)
+
+    with zipfile.ZipFile(destination) as archive:
+        workbook = load_workbook(io.BytesIO(archive.read(config.RESULT_LIST_FILENAME)))
+    cell = workbook.active["A2"]
+    assert cell.value == '=HYPERLINK("x")'
+    assert cell.data_type == "s"

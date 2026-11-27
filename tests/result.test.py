@@ -126,3 +126,21 @@ def test_save_archive_error_shows_message(root, tmp_path, monkeypatch):
 
     assert errors == ["압축 파일을 저장하지 못했습니다"]
     assert not (tmp_path / "결과.zip").exists()
+
+
+def test_save_archive_without_zip_suffix_reports_saved_zip_path(root, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        result_module.filedialog, "asksaveasfilename", lambda **options: str(tmp_path / "결과")
+    )
+    messages: list[str] = []
+    monkeypatch.setattr(
+        result_module.messagebox,
+        "showinfo",
+        lambda title, message, **kwargs: messages.append(message),
+    )
+    frame = ResultFrame(root, Report((), ()), tmp_path / "out", on_restart=lambda: None)
+
+    frame.save_archive()
+
+    assert (tmp_path / "결과.zip").is_file()
+    assert str(tmp_path / "결과.zip") in messages[0]
