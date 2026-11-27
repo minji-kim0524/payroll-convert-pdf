@@ -182,6 +182,7 @@ def test_generate_payslips_all_succeed_creates_encrypted_pdfs(tmp_path):
         "10월 급여명세서(이영희).pdf",
     ]
     assert report.failed == ()
+    assert report.succeeded_sheet_names == ("김철수", "이영희")
     reader = PdfReader(output_dir / "10월 급여명세서(이영희).pdf")
     assert reader.decrypt("0000002") == PasswordType.USER_PASSWORD
 
@@ -268,6 +269,7 @@ def test_generate_payslips_duplicate_names_use_suffix_in_filename(tmp_path):
         "10월 급여명세서(김민지_1234).pdf",
     ]
     assert converter.converted == ["김민지", "김민지(2)"]  # 변환은 시트 이름으로 한다
+    assert report.succeeded_sheet_names == ("김민지", "김민지(2)")
 
 
 def test_generate_payslips_phone_suffix_missing_reports_failure(tmp_path):

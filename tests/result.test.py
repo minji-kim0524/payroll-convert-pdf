@@ -3,12 +3,15 @@
 화면을 띄울 수 없는 환경(디스플레이 없는 서버 등)에서는 건너뛴다.
 """
 
+import zipfile
 from pathlib import Path
 
 import pytest
+from make_fixtures import write_blank_pdf
 from tk_helpers import make_hidden_root
 
 from payslip.core.pipeline import Failure, Report
+from payslip.ui import result as result_module
 from payslip.ui.result import ResultFrame
 
 RETRY_TEXT = "실패한 직원만 다시 만들기"
@@ -67,3 +70,59 @@ def test_result_without_retry_handler_has_no_retry_button(root, tmp_path):
     )
 
     assert RETRY_TEXT not in _button_texts(frame)
+
+
+def test_save_archive_writes_zip_to_chosen_place(root, tmp_path, monkeypatch):
+    output_dir = tmp_path / "10월 급여명세서"
+    output_dir.mkdir()
+    pdf = write_blank_pdf(output_dir / "10월 급여명세서(김철수).pdf")
+    asked: list[dict] = []
+    destination = tmp_path / "보낼 파일.zip"
+    monkeypatch.setattr(
+        result_module.filedialog,
+        "asksaveasfilename",
+        lambda **options: asked.append(options) or str(destination),
+    )
+    shown: list[str] = []
+    monkeypatch.setattr(
+        result_module.messagebox, "showinfo", lambda title, *args, **kwargs: shown.append(title)
+    )
+    frame = ResultFrame(root, Report((pdf,), (), ("김철수",)), output_dir, on_restart=lambda: None)
+
+    frame.save_archive()
+
+    assert asked[0]["initialfile"] == "10월 급여명세서.zip"
+    assert asked[0]["initialdir"] == tmp_path
+    with zipfile.ZipFile(destination) as archive:
+        assert pdf.name in archive.namelist()
+    assert shown == ["저장했습니다"]
+
+
+def test_save_archive_cancelled_writes_nothing(root, tmp_path, monkeypatch):
+    monkeypatch.setattr(result_module.filedialog, "asksaveasfilename", lambda **options: "")
+    called: list[bool] = []
+    monkeypatch.setattr(result_module, "write_result_archive", lambda *args: called.append(True))
+    frame = ResultFrame(root, Report((), ()), tmp_path / "out", on_restart=lambda: None)
+
+    frame.save_archive()
+
+    assert called == []
+
+
+def test_save_archive_error_shows_message(root, tmp_path, monkeypatch):
+    missing = tmp_path / "out" / "없는 파일.pdf"
+    monkeypatch.setattr(
+        result_module.filedialog,
+        "asksaveasfilename",
+        lambda **options: str(tmp_path / "결과.zip"),
+    )
+    errors: list[str] = []
+    monkeypatch.setattr(
+        result_module.messagebox, "showerror", lambda title, *args, **kwargs: errors.append(title)
+    )
+    frame = ResultFrame(root, Report((missing,), ()), tmp_path / "out", on_restart=lambda: None)
+
+    frame.save_archive()
+
+    assert errors == ["압축 파일을 저장하지 못했습니다"]
+    assert not (tmp_path / "결과.zip").exists()
