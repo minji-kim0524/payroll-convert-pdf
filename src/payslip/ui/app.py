@@ -8,7 +8,7 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -39,6 +39,9 @@ class App:
         self._current: ttk.Frame | None = None
         self._progress_frame: ProgressFrame | None = None
         self._is_generating = False
+        # '실패한 직원만 다시 만들기'에 쓴다: 마지막으로 고른 파일, 마지막 생성의 귀속월·결과 폴더
+        self._last_selection: FileSelection | None = None
+        self._last_run: tuple[int, Path] | None = None
 
         root.title(WINDOW_TITLE)
         # 만드는 중에 창을 닫으면 화면 없는 Excel과 암호를 푼 임시 파일이 남을 수 있어 막는다.
@@ -81,7 +84,17 @@ class App:
         self._show(FileSelectFrame(self.root, on_next=self.show_preview))
 
     # ② 미리보기
-    def show_preview(self, selection: FileSelection) -> None:
+    def show_preview(
+        self,
+        selection: FileSelection,
+        selected_sheets: Collection[str] | None = None,
+        pay_period: int | None = None,
+        base_dir: Path | None = None,
+    ) -> None:
+        """파일을 읽어 미리보기 화면을 띄운다. 읽지 못하면 안내만 하고 지금 화면에 머문다.
+
+        selected_sheets·pay_period·base_dir는 PreviewFrame에 그대로 넘긴다.
+        """
         try:
             preview = build_preview(
                 selection.workbook_path,
@@ -100,9 +113,16 @@ class App:
                 parent=self.root,
             )
             return
+        self._last_selection = selection
         self._show(
             PreviewFrame(
-                self.root, preview, on_back=self.show_file_select, on_generate=self.start_generate
+                self.root,
+                preview,
+                on_back=self.show_file_select,
+                on_generate=self.start_generate,
+                selected_sheets=selected_sheets,
+                pay_period=pay_period,
+                base_dir=base_dir,
             )
         )
 
@@ -112,6 +132,7 @@ class App:
     ) -> None:
         preview = self._current_preview()
         self._is_generating = True
+        self._last_run = (pay_period, output_dir)
         self._progress_frame = ProgressFrame(self.root, total=len(employees))
         self._show(self._progress_frame)
 
@@ -168,7 +189,32 @@ class App:
     # ④ 완료
     def show_result(self, report: Report, output_dir: Path) -> None:
         self._progress_frame = None
-        self._show(ResultFrame(self.root, report, output_dir, on_restart=self.show_file_select))
+        self._show(
+            ResultFrame(
+                self.root,
+                report,
+                output_dir,
+                on_restart=self.show_file_select,
+                on_retry_failed=lambda: self.retry_failed(report),
+            )
+        )
+
+    def retry_failed(self, report: Report) -> None:
+        """같은 파일을 다시 읽어, 만들지 못한 직원만 골라 둔 미리보기를 띄운다.
+
+        담당자가 급여대장·명부를 고친 뒤 누르므로 파일은 처음부터 다시 읽는다.
+        귀속월과 결과 폴더는 지난번 값을 이어 쓴다.
+        """
+        if self._last_selection is None or self._last_run is None:
+            self.show_file_select()
+            return
+        pay_period, output_dir = self._last_run
+        self.show_preview(
+            self._last_selection,
+            selected_sheets={failure.sheet_name for failure in report.failed},
+            pay_period=pay_period,
+            base_dir=output_dir.parent,
+        )
 
 
 def create_root() -> tk.Tk:

@@ -1,4 +1,4 @@
-"""④ 완료 화면: 결과 요약, 실패 건 목록, 결과 폴더 열기 버튼."""
+"""④ 완료 화면: 결과 요약, 실패 건 목록, 실패한 직원만 다시 만들기, 결과 폴더 열기 버튼."""
 
 import os
 import subprocess
@@ -16,9 +16,16 @@ class ResultFrame(ttk.Frame):
     """생성 결과를 보여 준다."""
 
     def __init__(
-        self, master: tk.Misc, report: Report, output_dir: Path, on_restart: Callable[[], None]
+        self,
+        master: tk.Misc,
+        report: Report,
+        output_dir: Path,
+        on_restart: Callable[[], None],
+        on_retry_failed: Callable[[], None] | None = None,
     ) -> None:
+        """on_retry_failed를 주고 실패한 직원이 있으면 '실패한 직원만 다시 만들기' 버튼을 둔다."""
         super().__init__(master, padding=24)
+        self._report = report
         self._output_dir = output_dir
 
         title = "완료했습니다" if not report.failed else "일부 직원은 만들지 못했습니다"
@@ -45,10 +52,18 @@ class ResultFrame(ttk.Frame):
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", side="bottom", pady=(20, 0))
         ttk.Button(buttons, text="처음으로", command=on_restart).pack(side="left")
+        if report.failed and on_retry_failed is not None:
+            ttk.Button(buttons, text="실패한 직원만 다시 만들기", command=on_retry_failed).pack(
+                side="left", padx=(8, 0)
+            )
         open_button = ttk.Button(buttons, text="결과 폴더 열기", command=self._open_output_dir)
         open_button.pack(side="right")
         if not report.succeeded:
             open_button.configure(state="disabled")
+
+    @property
+    def report(self) -> Report:
+        return self._report
 
     def _open_output_dir(self) -> None:
         try:

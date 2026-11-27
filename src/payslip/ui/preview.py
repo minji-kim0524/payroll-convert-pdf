@@ -1,10 +1,11 @@
 """② 미리보기 화면: 일치한 직원 목록(만들 직원 선택), 확인이 필요한 직원, 귀속월, 저장 위치.
 
 이름과 생년월일이 같은 동명이인은 'PDF 만들기'를 누를 때 휴대폰번호를 입력받는다.
+'실패한 직원만 다시 만들기'로 돌아오면 그 직원만 골라 두고, 지난번 귀속월·저장 위치를 이어 쓴다.
 """
 
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -32,19 +33,32 @@ class PreviewFrame(ttk.Frame):
         preview: Preview,
         on_back: Callable[[], None],
         on_generate: GenerateHandler,
+        selected_sheets: Collection[str] | None = None,
+        pay_period: int | None = None,
+        base_dir: Path | None = None,
     ) -> None:
+        """selected_sheets를 주면 그 시트의 직원만 골라 둔다. 주지 않으면 모두 골라 둔다.
+
+        pay_period·base_dir를 주면 파일명에서 추정한 귀속월·급여대장 폴더 대신 그 값을 쓴다.
+        """
         super().__init__(master, padding=24)
         self._preview = preview
         self._on_generate = on_generate
         self._employees = list(preview.roster_match.matched)
-        self._base_dir = preview.workbook_path.parent
+        self._base_dir = base_dir or preview.workbook_path.parent
 
-        guessed = preview.pay_period
+        guessed = pay_period or preview.pay_period
         self._pay_period_text = tk.StringVar(value=str(guessed) if guessed else "")
         self._output_text = tk.StringVar()
 
         ttk.Label(self, text=preview.workbook_path.name, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(self, text=format_preview_summary(preview)).pack(anchor="w", pady=(4, 12))
+        ttk.Label(self, text=format_preview_summary(preview)).pack(anchor="w", pady=(4, 0))
+        if selected_sheets is not None:
+            ttk.Label(
+                self,
+                text="지난번에 만들지 못한 직원만 골라 두었습니다. 다른 직원도 고를 수 있습니다.",
+            ).pack(anchor="w", pady=(4, 0))
+        ttk.Frame(self, height=12).pack()
 
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True)
@@ -59,9 +73,10 @@ class PreviewFrame(ttk.Frame):
         self._employee_list = tk.Listbox(
             employee_box, selectmode="multiple", exportselection=False, height=12
         )
-        for employee in self._employees:
+        for index, employee in enumerate(self._employees):
             self._employee_list.insert("end", format_employee_line(employee))
-        self._employee_list.selection_set(0, "end")
+            if selected_sheets is None or employee.sheet_name in selected_sheets:
+                self._employee_list.selection_set(index)
         _add_scrollbar(employee_box, self._employee_list)
 
         problem_box = ttk.LabelFrame(body, text="확인이 필요한 항목", padding=8)
@@ -113,6 +128,16 @@ class PreviewFrame(ttk.Frame):
     @property
     def workbook_path(self) -> Path:
         return self._preview.workbook_path
+
+    @property
+    def selected_sheet_names(self) -> list[str]:
+        """지금 골라 둔 직원의 시트 이름."""
+        return [self._employees[index].sheet_name for index in self._employee_list.curselection()]
+
+    @property
+    def output_dir(self) -> Path | None:
+        """지금 귀속월·저장 위치로 정해지는 결과 폴더. 귀속월이 틀리면 None."""
+        return self._output_dir()
 
     def _output_dir(self) -> Path | None:
         pay_period = parse_pay_period(self._pay_period_text.get())
