@@ -52,7 +52,7 @@ def _answer_with(monkeypatch, answers: list[str | None]) -> list[str]:
     return prompts
 
 
-def _make_frame(root, employees, received) -> PreviewFrame:
+def _make_frame(root, employees, received, **options) -> PreviewFrame:
     preview = Preview(
         workbook_path=Path("2026년 10월 급여대장.xlsx"),
         sheets=SheetSelection(tuple(e.sheet_name for e in employees), ()),
@@ -64,6 +64,7 @@ def _make_frame(root, employees, received) -> PreviewFrame:
         preview,
         on_back=lambda: None,
         on_generate=lambda employees, *args: received.append(employees),
+        **options,
     )
 
 
@@ -131,3 +132,21 @@ def test_start_unselected_duplicate_is_not_asked(root, monkeypatch):
 
     assert prompts == []
     assert received[0] == [LEE]
+
+
+def test_selected_sheets_preselects_only_those_employees(root):
+    frame = _make_frame(root, [KIM_3, LEE], [], selected_sheets={"이영희"})
+
+    assert frame.selected_sheet_names == ["이영희"]
+
+
+def test_no_selected_sheets_preselects_everyone(root):
+    frame = _make_frame(root, [KIM_3, LEE], [])
+
+    assert frame.selected_sheet_names == ["김민지(3)", "이영희"]
+
+
+def test_pay_period_and_base_dir_override_defaults(root, tmp_path):
+    frame = _make_frame(root, [LEE], [], pay_period=9, base_dir=tmp_path)
+
+    assert frame.output_dir == tmp_path / "9월 급여명세서"

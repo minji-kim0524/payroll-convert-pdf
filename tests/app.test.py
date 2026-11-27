@@ -16,6 +16,7 @@ from make_fixtures import (
 )
 from tk_helpers import make_hidden_root
 
+from payslip.converters.base import ConversionError
 from payslip.core.roster import MatchedEmployee
 from payslip.ui import app as app_module
 from payslip.ui.app import App
@@ -38,6 +39,17 @@ class BlankPdfConverter:
 
     def close(self):
         self.closed = True
+
+
+class FailOnceConverter(BlankPdfConverter):
+    """처음 만든 변환기만 fail_on 시트에서 실패한다. (담당자가 급여대장을 고친 뒤를 흉내 낸다)"""
+
+    fail_on = {"이영희"}
+
+    def convert(self, workbook_path, sheet_name, output_path):
+        if sheet_name in self.fail_on and len(BlankPdfConverter.created) == 1:
+            raise ConversionError("인쇄 영역이 비어 있습니다")
+        super().convert(workbook_path, sheet_name, output_path)
 
 
 @pytest.fixture
@@ -130,3 +142,33 @@ def test_app_close_blocked_while_generating_then_allowed(root, tmp_path, monkeyp
 
     assert not app.is_generating
     assert destroyed == [True]
+
+
+def test_app_retry_failed_preselects_failed_employees_and_keeps_output_dir(root, tmp_path):
+    workbook = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
+    )
+    output_dir = tmp_path / "다른 위치" / "9월 급여명세서"
+    BlankPdfConverter.created.clear()
+    app = App(root, converter_factory=FailOnceConverter)
+
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+    employees = list(app.current_frame.preview.roster_match.matched)
+    app.start_generate(employees, 9, output_dir)
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+
+    app.retry_failed(app.current_frame.report)
+
+    frame = app.current_frame
+    assert isinstance(frame, PreviewFrame)
+    assert frame.selected_sheet_names == ["이영희"]
+    assert frame.output_dir == output_dir  # 귀속월·저장 위치를 이어 쓴다
+
+    frame._start()
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+    assert app.current_frame.report.failed == ()
+    assert sorted(path.name for path in output_dir.iterdir()) == [
+        "9월 급여명세서(김철수).pdf",
+        "9월 급여명세서(박민수).pdf",
+        "9월 급여명세서(이영희).pdf",
+    ]
