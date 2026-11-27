@@ -89,9 +89,8 @@ class ResultFrame(ttk.Frame):
         )
         if not selected:
             return
-        destination = Path(selected)
         try:
-            write_result_archive(self._report, destination)
+            destination = write_result_archive(self._report, Path(selected))
         except ArchiveError as error:
             messagebox.showerror("압축 파일을 저장하지 못했습니다", str(error), parent=self)
             return
