@@ -4,7 +4,9 @@
 실제 LibreOffice 변환은 LibreOffice가 설치된 PC에서만 돌고, 없으면 건너뛴다.
 """
 
+import os
 import subprocess
+import time
 import zipfile
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from payslip.converters.base import ConversionError
 from payslip.converters.libreoffice import (
     LibreOfficeConverter,
     find_soffice,
+    remove_leftover_settings,
     write_single_sheet_workbook,
 )
 
@@ -253,6 +256,132 @@ def test_close_removes_settings_folder(payroll, tmp_path, fake_soffice, monkeypa
     converter.close()
 
     assert not settings_dir.exists()
+
+
+def test_convert_on_mac_keeps_font_cache_outside_settings_folder(
+    payroll, tmp_path, fake_soffice, monkeypatch, font_cache_in_tmp
+):
+    monkeypatch.setattr(libreoffice.sys, "platform", "darwin")
+    monkeypatch.delenv("FONTCONFIG_FILE", raising=False)
+
+    fonts_confs = []
+    for name in ("a", "b"):
+        converter = LibreOfficeConverter(soffice_path=Path("/fake/soffice"))
+        converter.convert(payroll, "김철수", tmp_path / f"{name}.pdf")
+        fonts_conf = Path(fake_soffice.environments[-1]["FONTCONFIG_FILE"])
+        fonts_confs.append(fonts_conf.read_text(encoding="utf-8"))
+        converter.close()
+
+    expected = f"<cachedir>{font_cache_in_tmp}</cachedir>"
+    assert all(expected in text for text in fonts_confs)  # 두 번 다 같은 공용 캐시
+    assert font_cache_in_tmp.is_dir()  # 닫아도 공용 캐시는 남겨 다시 쓴다
+
+
+def test_convert_on_mac_falls_back_to_settings_folder_cache(
+    payroll, tmp_path, fake_soffice, monkeypatch
+):
+    monkeypatch.setattr(libreoffice.sys, "platform", "darwin")
+    monkeypatch.delenv("FONTCONFIG_FILE", raising=False)
+    blocker = tmp_path / "파일"
+    blocker.write_text("폴더를 만들 수 없게 막는다")
+    monkeypatch.setattr(config, "MACOS_FONT_CACHE_DIR", str(blocker / "fontconfig"))
+
+    converter = LibreOfficeConverter(soffice_path=Path("/fake/soffice"))
+    converter.convert(payroll, "김철수", tmp_path / "out.pdf")
+
+    fonts_conf = Path(fake_soffice.environments[0]["FONTCONFIG_FILE"])
+    expected = f"<cachedir>{fonts_conf.parent / 'fontconfig-cache'}</cachedir>"
+    assert expected in fonts_conf.read_text(encoding="utf-8")
+    converter.close()
+
+
+def test_close_cleanup_failure_does_not_raise(monkeypatch):
+    converter = LibreOfficeConverter(soffice_path=Path("/fake/soffice"))
+    settings_dir = converter._settings_dir
+
+    def locked():
+        raise PermissionError(32, "다른 프로세스가 파일을 사용 중입니다")
+
+    monkeypatch.setattr(settings_dir, "cleanup", locked)
+
+    converter.close()  # 오류를 내지 않는다
+
+    monkeypatch.undo()
+    settings_dir.cleanup()
+
+
+# ── 남은 설정 폴더 정리 ──
+
+
+def _make_settings_folder(root: Path, name: str, age_seconds: float) -> Path:
+    folder = root / f"{config.LIBREOFFICE_SETTINGS_PREFIX}{name}"
+    (folder / "profile").mkdir(parents=True)
+    (folder / "profile" / ".lock").write_text("잠금")
+    stamp = time.time() - age_seconds
+    os.utime(folder, (stamp, stamp))
+    return folder
+
+
+def test_remove_leftover_settings_removes_only_old_folders(tmp_path):
+    day = config.LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS
+    old = _make_settings_folder(tmp_path, "old", age_seconds=2 * day)
+    # 방금 만든 폴더는 다른 창에서 쓰는 중일 수 있다
+    recent = _make_settings_folder(tmp_path, "recent", age_seconds=60)
+    other = tmp_path / "다른-프로그램-폴더"
+    other.mkdir()
+    os.utime(other, (time.time() - 2 * day,) * 2)
+
+    remove_leftover_settings(tmp_path)
+
+    assert not old.exists()
+    assert recent.exists()
+    assert other.exists()
+
+
+def test_remove_leftover_settings_skips_files_and_links(tmp_path):
+    day = config.LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS
+    target = tmp_path / "링크가-가리키는-폴더"
+    target.mkdir()
+    (target / "남아야-하는-파일").write_text("x")
+    link = tmp_path / f"{config.LIBREOFFICE_SETTINGS_PREFIX}link"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        pytest.skip("이 PC에서는 바로가기(심볼릭 링크)를 만들 수 없습니다.")
+    stray_file = tmp_path / f"{config.LIBREOFFICE_SETTINGS_PREFIX}file"
+    stray_file.write_text("x")
+
+    remove_leftover_settings(tmp_path, now=time.time() + 2 * day)
+
+    assert (target / "남아야-하는-파일").exists()
+    assert stray_file.exists()
+
+
+def test_remove_leftover_settings_ignores_folders_it_cannot_remove(tmp_path, monkeypatch):
+    day = config.LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS
+    old = _make_settings_folder(tmp_path, "old", age_seconds=2 * day)
+
+    def locked(path, **kwargs):
+        raise PermissionError(32, "다른 프로세스가 파일을 사용 중입니다")
+
+    monkeypatch.setattr(libreoffice.shutil, "rmtree", locked)
+
+    remove_leftover_settings(tmp_path)  # 오류를 내지 않고 다음 실행 때 다시 지운다
+
+    assert old.exists()
+
+
+def test_converter_removes_old_leftover_settings_when_created(tmp_path, monkeypatch):
+    monkeypatch.setattr(libreoffice.tempfile, "gettempdir", lambda: str(tmp_path))
+    day = config.LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS
+    old = _make_settings_folder(tmp_path, "old", age_seconds=2 * day)
+
+    converter = LibreOfficeConverter(soffice_path=Path("/fake/soffice"))
+
+    assert not old.exists()
+    assert Path(converter._settings_dir.name).parent == tmp_path
+    converter.close()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_convert_soffice_missing_raises_install_guide(payroll, tmp_path, monkeypatch):
