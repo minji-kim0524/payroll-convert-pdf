@@ -54,5 +54,15 @@ LIBREOFFICE_INSTALL_PATHS = (
 # Mac에서 LibreOffice가 한글 글꼴을 찾을 폴더. (화면 없이 실행하면 이 폴더들을 스스로 보지 않는다)
 MACOS_FONT_DIRS = ("/System/Library/Fonts", "/Library/Fonts", "~/Library/Fonts")
 
+# Mac에서 글꼴 목록 캐시(약 26MB)를 둘 폴더. 실행마다 새로 만들지 않고 계속 다시 쓴다.
+# 글꼴 파일 경로만 들어 있고 급여 데이터는 들어가지 않는다.
+MACOS_FONT_CACHE_DIR = "~/Library/Caches/payslip/fontconfig"
+
 # 시트 하나를 PDF로 바꿀 때 기다릴 최대 시간(초). 넘으면 그 직원은 실패로 처리한다.
 LIBREOFFICE_TIMEOUT_SECONDS = 120
+
+# LibreOffice 설정 폴더 이름 앞부분. 임시 폴더 안에 이 이름으로 만든다.
+LIBREOFFICE_SETTINGS_PREFIX = "payslip-libreoffice-settings-"
+# 지우지 못하고 남은 설정 폴더는 이 시간(초)이 지나면 다음 실행 때 지운다.
+# 다른 창에서 지금 만들고 있는 폴더를 지우지 않도록 넉넉히 하루로 둔다.
+LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS = 24 * 60 * 60

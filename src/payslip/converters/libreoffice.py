@@ -7,6 +7,10 @@ LibreOffice의 --convert-to pdf는 통합문서의 모든 시트를 한 PDF로 �
 
 Mac에서 화면 없이 실행한 LibreOffice는 macOS 글꼴 폴더를 보지 않아 한글이 빈칸으로 나온다.
 그래서 글꼴 폴더를 알려 주는 fontconfig 설정 파일을 만들어 함께 넘긴다.
+
+설정 폴더는 변환기를 닫을 때 지운다. Windows에서 LibreOffice가 아직 폴더를 쥐고 있으면
+지우지 못하는데, 그래도 만든 결과는 지키도록 오류를 내지 않고 남겨 둔다.
+남은 폴더는 다음 실행 때 하루가 지난 것부터 지운다.
 """
 
 import html
@@ -16,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -49,7 +54,13 @@ class LibreOfficeConverter:
         self._timeout_seconds = timeout_seconds
         # 담당자가 LibreOffice를 열어 두어도 충돌하지 않도록 이 프로그램만 쓰는 설정 폴더를 둔다.
         # 직원마다 새로 만들면 시작이 느려지므로 변환기 하나당 한 번만 만든다.
-        self._settings_dir = tempfile.TemporaryDirectory(prefix="payslip-libreoffice-settings-")
+        temp_root = Path(tempfile.gettempdir())
+        remove_leftover_settings(temp_root)
+        self._settings_dir = tempfile.TemporaryDirectory(
+            prefix=config.LIBREOFFICE_SETTINGS_PREFIX,
+            dir=temp_root,
+            ignore_cleanup_errors=True,  # 못 지운 폴더는 remove_leftover_settings가 나중에 지운다
+        )
         settings_root = Path(self._settings_dir.name)
         self._profile_uri = (settings_root / "profile").as_uri()
         self._environment = _make_font_environment(settings_root)
@@ -72,8 +83,14 @@ class LibreOfficeConverter:
             shutil.move(produced, output_path)
 
     def close(self) -> None:
-        """이 변환기만 쓰던 LibreOffice 설정 폴더를 지운다."""
-        self._settings_dir.cleanup()
+        """이 변환기만 쓰던 LibreOffice 설정 폴더를 지운다.
+
+        지우지 못해도 오류를 내지 않는다. (오류를 내면 이미 만든 결과 목록을 잃는다)
+        """
+        try:
+            self._settings_dir.cleanup()
+        except OSError:
+            pass  # 남은 폴더는 다음 실행 때 remove_leftover_settings가 지운다
 
     def _run_soffice(self, source: Path, output_dir: Path) -> None:
         command = [
@@ -126,6 +143,31 @@ def find_soffice() -> Path | None:
     return None
 
 
+def remove_leftover_settings(temp_root: Path, now: float | None = None) -> None:
+    """지난번에 지우지 못하고 남은 설정 폴더 가운데 하루가 지난 것을 지운다.
+
+    지금 다른 창에서 쓰는 폴더일 수 있으므로 최근 폴더는 두고, 지우지 못하면 다음에 다시 한다.
+    """
+    now = time.time() if now is None else now
+    for path in temp_root.glob(f"{config.LIBREOFFICE_SETTINGS_PREFIX}*"):
+        try:
+            is_old = now - path.lstat().st_mtime > config.LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS
+            if is_old and path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def _font_cache_dir(settings_root: Path) -> Path:
+    """글꼴 목록 캐시 폴더. 공용 폴더를 만들 수 없으면 설정 폴더 안에 둔다."""
+    shared = Path(config.MACOS_FONT_CACHE_DIR).expanduser()
+    try:
+        shared.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return settings_root / "fontconfig-cache"
+    return shared
+
+
 def _make_font_environment(settings_root: Path) -> dict[str, str] | None:
     """Mac이면 macOS 글꼴 폴더를 담은 fontconfig 설정을 만들고, 그 설정을 쓰는 환경변수를 돌려준다.
 
@@ -136,7 +178,8 @@ def _make_font_environment(settings_root: Path) -> dict[str, str] | None:
     font_dirs = "".join(
         f"  <dir>{html.escape(folder)}</dir>\n" for folder in config.MACOS_FONT_DIRS
     )
-    cache_dir = html.escape(str(settings_root / "fontconfig-cache"))
+    # 캐시는 설정 폴더 밖에 두고 다시 쓴다. 설정 폴더를 못 지워도 큰 캐시가 쌓이지 않는다.
+    cache_dir = html.escape(str(_font_cache_dir(settings_root)))
     fonts_conf = settings_root / "fonts.conf"
     fonts_conf.write_text(
         f'<?xml version="1.0"?>\n<fontconfig>\n{font_dirs}  <cachedir>{cache_dir}</cachedir>\n'
