@@ -21,9 +21,19 @@ from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.progress import ProgressFrame
 from payslip.ui.result import ResultFrame
+from payslip.ui.theme import (
+    CURRENT_STEP,
+    KICKER,
+    MASTHEAD,
+    STEP,
+    apply_theme,
+    rule,
+)
 
 WINDOW_TITLE = "급여명세서 PDF 만들기"
-WINDOW_SIZE = "680x560"
+SERVICE_KICKER = "PAYSLIP  ·  PDF"
+STEP_NAMES = ("파일 선택", "미리보기", "만들기", "완료")
+WINDOW_SIZE = "720x680"
 QUEUE_POLL_MS = 100
 
 
@@ -49,14 +59,43 @@ class App:
         if sys.platform == "darwin":
             root.createcommand("::tk::mac::Quit", self.request_close)  # Cmd+Q
         root.geometry(WINDOW_SIZE)
-        root.minsize(600, 480)
-        style = ttk.Style(root)
-        style.configure("Title.TLabel", font=("TkDefaultFont", 16, "bold"))
+        root.minsize(720, 620)
+        apply_theme(root)
+        self._step_labels = self._build_masthead()
         self.show_file_select()
 
     @property
     def current_frame(self) -> ttk.Frame | None:
         return self._current
+
+    @property
+    def current_step(self) -> int:
+        """지금 화면이 몇 번째 단계인지 (0부터)."""
+        return self._step
+
+    def _build_masthead(self) -> list[ttk.Label]:
+        """모든 화면 위에 남는 머리: 서비스명(명조)과 4단계 중 지금 위치."""
+        masthead = ttk.Frame(self.root, padding=(28, 20, 28, 0))
+        masthead.pack(fill="x")
+        ttk.Label(masthead, text=SERVICE_KICKER, style=KICKER).pack(anchor="w")
+        row = ttk.Frame(masthead)
+        row.pack(fill="x", pady=(2, 12))
+        ttk.Label(row, text=WINDOW_TITLE, style=MASTHEAD).pack(side="left")
+        steps = ttk.Frame(row)
+        steps.pack(side="right", anchor="s", pady=(0, 4))
+        labels = []
+        for number, name in enumerate(STEP_NAMES, start=1):
+            label = ttk.Label(steps, text=f"{number}  {name}", style=STEP)
+            label.pack(side="left", padx=(14, 0))
+            labels.append(label)
+        rule(masthead).pack(fill="x")
+        self._step = 0
+        return labels
+
+    def _set_step(self, step: int) -> None:
+        self._step = step
+        for index, label in enumerate(self._step_labels):
+            label.configure(style=CURRENT_STEP if index == step else STEP)
 
     @property
     def is_generating(self) -> bool:
@@ -73,15 +112,16 @@ class App:
             return
         self.root.destroy()
 
-    def _show(self, frame: ttk.Frame) -> None:
+    def _show(self, frame: ttk.Frame, step: int) -> None:
         if self._current is not None:
             self._current.destroy()
         self._current = frame
+        self._set_step(step)
         frame.pack(fill="both", expand=True)
 
     # ① 파일 선택
     def show_file_select(self) -> None:
-        self._show(FileSelectFrame(self.root, on_next=self.show_preview))
+        self._show(FileSelectFrame(self.root, on_next=self.show_preview), step=0)
 
     # ② 미리보기
     def show_preview(
@@ -123,7 +163,8 @@ class App:
                 selected_sheets=selected_sheets,
                 pay_period=pay_period,
                 base_dir=base_dir,
-            )
+            ),
+            step=1,
         )
 
     # ③ 생성 (백그라운드)
@@ -134,7 +175,7 @@ class App:
         self._is_generating = True
         self._last_run = (pay_period, output_dir)
         self._progress_frame = ProgressFrame(self.root, total=len(employees))
-        self._show(self._progress_frame)
+        self._show(self._progress_frame, step=2)
 
         def work() -> None:
             # 변환기는 run_generation이 이 스레드에서 만들고 이 스레드에서 닫는다.
@@ -196,7 +237,8 @@ class App:
                 output_dir,
                 on_restart=self.show_file_select,
                 on_retry_failed=lambda: self.retry_failed(report),
-            )
+            ),
+            step=3,
         )
 
     def retry_failed(self, report: Report) -> None:

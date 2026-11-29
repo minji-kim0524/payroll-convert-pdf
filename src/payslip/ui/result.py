@@ -14,6 +14,7 @@ from payslip import config
 from payslip.core.archive import ArchiveError, write_result_archive
 from payslip.core.pipeline import Report
 from payslip.ui.messages import format_report_summary
+from payslip.ui.theme import HINT, PRIMARY, STRONG, TITLE
 
 
 class ResultFrame(ttk.Frame):
@@ -28,19 +29,23 @@ class ResultFrame(ttk.Frame):
         on_retry_failed: Callable[[], None] | None = None,
     ) -> None:
         """on_retry_failed를 주고 실패한 직원이 있으면 '실패한 직원만 다시 만들기' 버튼을 둔다."""
-        super().__init__(master, padding=24)
+        super().__init__(master, padding=(28, 20, 28, 24))
         self._report = report
         self._output_dir = output_dir
 
         title = "완료했습니다" if not report.failed else "일부 직원은 만들지 못했습니다"
-        ttk.Label(self, text=title, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(self, text=format_report_summary(report)).pack(anchor="w", pady=(4, 0))
-        ttk.Label(self, text=f"저장 위치: {output_dir}", wraplength=580).pack(
-            anchor="w", pady=(4, 16)
+        ttk.Label(self, text=title, style=TITLE).pack(anchor="w")
+        ttk.Label(self, text=format_report_summary(report), style=STRONG).pack(
+            anchor="w", pady=(8, 0)
+        )
+        ttk.Label(self, text=f"저장 위치  {output_dir}", style=HINT, wraplength=600).pack(
+            anchor="w", pady=(4, 18)
         )
 
         if report.failed:
-            failure_box = ttk.LabelFrame(self, text="만들지 못한 직원", padding=8)
+            failure_box = ttk.LabelFrame(
+                self, text=f"만들지 못한 직원 {len(report.failed)}명", padding=(12, 8)
+            )
             failure_box.pack(fill="both", expand=True)
             table = ttk.Treeview(
                 failure_box, columns=("sheet", "reason"), show="headings", height=8
@@ -60,7 +65,9 @@ class ResultFrame(ttk.Frame):
             ttk.Button(buttons, text="실패한 직원만 다시 만들기", command=on_retry_failed).pack(
                 side="left", padx=(8, 0)
             )
-        open_button = ttk.Button(buttons, text="결과 폴더 열기", command=self._open_output_dir)
+        open_button = ttk.Button(
+            buttons, text="결과 폴더 열기", style=PRIMARY, command=self._open_output_dir
+        )
         open_button.pack(side="right")
         ttk.Button(buttons, text="압축 파일로 저장…", command=self.save_archive).pack(
             side="right", padx=(0, 8)

@@ -19,6 +19,10 @@ from payslip.ui.messages import (
     format_preview_summary,
     format_problem_lines,
 )
+from payslip.ui.theme import HINT, KICKER, PRIMARY, STRONG, TITLE
+
+RETRY_NOTE = "지난번에 만들지 못한 직원만 골라 두었습니다. 다른 직원도 고를 수 있습니다."
+NO_PROBLEM_TEXT = "없습니다. 모든 직원이 명부와 맞습니다."
 
 # 생성 시작에 넘길 값: (만들 직원 목록, 귀속월, 결과 폴더)
 GenerateHandler = Callable[[list[MatchedEmployee], int, Path], None]
@@ -41,7 +45,7 @@ class PreviewFrame(ttk.Frame):
 
         pay_period·base_dir를 주면 파일명에서 추정한 귀속월·급여대장 폴더 대신 그 값을 쓴다.
         """
-        super().__init__(master, padding=24)
+        super().__init__(master, padding=(28, 20, 28, 24))
         self._preview = preview
         self._on_generate = on_generate
         self._employees = list(preview.roster_match.matched)
@@ -50,15 +54,15 @@ class PreviewFrame(ttk.Frame):
         guessed = pay_period or preview.pay_period
         self._pay_period_text = tk.StringVar(value=str(guessed) if guessed else "")
         self._output_text = tk.StringVar()
+        self._selected_text = tk.StringVar()
 
-        ttk.Label(self, text=preview.workbook_path.name, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(self, text=format_preview_summary(preview)).pack(anchor="w", pady=(4, 0))
+        ttk.Label(self, text=preview.workbook_path.name, style=TITLE).pack(anchor="w")
+        ttk.Label(self, text=format_preview_summary(preview), style=HINT).pack(
+            anchor="w", pady=(6, 0)
+        )
         if selected_sheets is not None:
-            ttk.Label(
-                self,
-                text="지난번에 만들지 못한 직원만 골라 두었습니다. 다른 직원도 고를 수 있습니다.",
-            ).pack(anchor="w", pady=(4, 0))
-        ttk.Frame(self, height=12).pack()
+            ttk.Label(self, text=RETRY_NOTE, style=KICKER).pack(anchor="w", pady=(4, 0))
+        ttk.Frame(self, height=16).pack()
 
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True)
@@ -66,29 +70,66 @@ class PreviewFrame(ttk.Frame):
         body.columnconfigure(1, weight=1)
         body.rowconfigure(0, weight=1)
 
-        employee_box = ttk.LabelFrame(
-            body, text="만들 직원 (선택 해제하면 빼고 만듭니다)", padding=8
+        employee_box = ttk.LabelFrame(body, text="만들 직원", padding=(12, 8))
+        employee_box.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        # 목록 아래: 몇 명을 골랐는지, 한꺼번에 고르기·빼기
+        employee_footer = ttk.Frame(employee_box)
+        employee_footer.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Label(employee_footer, textvariable=self._selected_text, style=STRONG).pack(
+            anchor="w", pady=(0, 6)
         )
-        employee_box.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        ttk.Button(employee_footer, text="모두 고르기", command=self.select_all).pack(side="left")
+        ttk.Button(employee_footer, text="모두 빼기", command=self.clear_all).pack(
+            side="left", padx=(6, 0)
+        )
+        ttk.Label(
+            employee_box,
+            text="누르면 고르거나 뺍니다. 뺀 직원은 만들지 않습니다.",
+            style=HINT,
+            wraplength=260,
+        ).pack(side="top", anchor="w", pady=(0, 6))
         self._employee_list = tk.Listbox(
-            employee_box, selectmode="multiple", exportselection=False, height=12
+            employee_box, selectmode="multiple", exportselection=False, height=8, width=24
         )
         for index, employee in enumerate(self._employees):
             self._employee_list.insert("end", format_employee_line(employee))
             if selected_sheets is None or employee.sheet_name in selected_sheets:
                 self._employee_list.selection_set(index)
+        self._employee_list.bind("<<ListboxSelect>>", lambda _event: self._refresh_selected_text())
         _add_scrollbar(employee_box, self._employee_list)
 
-        problem_box = ttk.LabelFrame(body, text="확인이 필요한 항목", padding=8)
+        problem_lines = format_problem_lines(preview)
+        problem_title = (
+            f"확인이 필요한 항목 {len(problem_lines)}건"
+            if problem_lines
+            else ("확인이 필요한 항목")
+        )
+        problem_box = ttk.LabelFrame(body, text=problem_title, padding=(12, 8))
         problem_box.grid(row=0, column=1, sticky="nsew")
-        problem_lines = format_problem_lines(preview) or ["없습니다."]
-        problem_text = tk.Text(problem_box, height=12, wrap="word", relief="flat")
+        if problem_lines:
+            ttk.Label(
+                problem_box,
+                text="아래 직원은 만들지 않습니다. 고친 뒤 다시 불러오세요.",
+                style=HINT,
+                wraplength=240,
+            ).pack(side="top", anchor="w", pady=(0, 6))
+        problem_lines = problem_lines or [NO_PROBLEM_TEXT]
+        problem_text = tk.Text(
+            problem_box,
+            height=8,
+            width=30,
+            wrap="word",
+            relief="flat",
+            padx=8,
+            pady=6,
+            spacing3=4,
+        )
         problem_text.insert("1.0", "\n".join(problem_lines))
         problem_text.configure(state="disabled")
         _add_scrollbar(problem_box, problem_text)
 
         options = ttk.Frame(self)
-        options.pack(fill="x", pady=(16, 0))
+        options.pack(fill="x", pady=(18, 0))
         ttk.Label(options, text="귀속월").grid(row=0, column=0, sticky="w")
         period_spinbox = ttk.Spinbox(
             options,
@@ -103,11 +144,13 @@ class PreviewFrame(ttk.Frame):
         ttk.Label(options, text="월").grid(row=0, column=2, sticky="w")
         if guessed is None:
             ttk.Label(
-                options, text="파일명에서 귀속월을 찾지 못했습니다. 직접 입력해 주세요."
+                options,
+                text="파일명에서 귀속월을 찾지 못했습니다. 직접 입력해 주세요.",
+                style=KICKER,
             ).grid(row=0, column=3, sticky="w", padx=(12, 0))
 
         ttk.Label(options, text="저장 위치").grid(row=1, column=0, sticky="w", pady=(8, 0))
-        ttk.Label(options, textvariable=self._output_text, wraplength=420).grid(
+        ttk.Label(options, textvariable=self._output_text, style=HINT, wraplength=400).grid(
             row=1, column=1, columnspan=3, sticky="w", padx=(8, 0), pady=(8, 0)
         )
         ttk.Button(options, text="바꾸기…", command=self._choose_base_dir).grid(
@@ -118,8 +161,11 @@ class PreviewFrame(ttk.Frame):
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", pady=(20, 0))
         ttk.Button(buttons, text="‹ 이전", command=on_back).pack(side="left")
-        ttk.Button(buttons, text="PDF 만들기", command=self._start).pack(side="right")
+        ttk.Button(buttons, text="PDF 만들기", style=PRIMARY, command=self._start).pack(
+            side="right"
+        )
         self._refresh_output_text()
+        self._refresh_selected_text()
 
     @property
     def preview(self) -> Preview:
@@ -138,6 +184,22 @@ class PreviewFrame(ttk.Frame):
     def output_dir(self) -> Path | None:
         """지금 귀속월·저장 위치로 정해지는 결과 폴더. 귀속월이 틀리면 None."""
         return self._output_dir()
+
+    @property
+    def selected_text(self) -> str:
+        return self._selected_text.get()
+
+    def select_all(self) -> None:
+        self._employee_list.selection_set(0, "end")
+        self._refresh_selected_text()
+
+    def clear_all(self) -> None:
+        self._employee_list.selection_clear(0, "end")
+        self._refresh_selected_text()
+
+    def _refresh_selected_text(self) -> None:
+        selected = len(self._employee_list.curselection())
+        self._selected_text.set(f"{len(self._employees)}명 중 {selected}명 고름")
 
     def _output_dir(self) -> Path | None:
         pay_period = parse_pay_period(self._pay_period_text.get())

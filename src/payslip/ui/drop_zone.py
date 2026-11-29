@@ -19,6 +19,7 @@ from payslip.core.workbook import (
     guess_roster_sheet,
     load_sheet_names,
 )
+from payslip.ui.theme import HINT, PRIMARY, TITLE
 
 EXCEL_FILE_TYPES = [("엑셀 파일", "*.xlsx *.xlsm"), ("모든 파일", "*.*")]
 EXCEL_SUFFIXES = (".xlsx", ".xlsm")
@@ -30,6 +31,10 @@ NO_FILE_DROP_TEXT = "파일을 여기에 끌어다 놓거나 '찾아보기'를 �
 WORKBOOK_TITLE = "1. 급여대장"
 ROSTER_TITLE = "2. 주민번호 명부"
 DROP_HERE_SUFFIX = " — 여기에 놓으세요"
+NEED_WORKBOOK_HINT = "급여대장을 먼저 골라 주세요."
+NEED_ROSTER_SHEET_HINT = "명부 시트를 골라 주세요."
+NEED_ROSTER_FILE_HINT = "명부 파일을 골라 주세요."
+READY_HINT = "준비되었습니다. 다음 화면에서 직원을 확인합니다."
 
 # tkdnd가 정한 값
 _DND_FILES = "DND_Files"
@@ -59,7 +64,7 @@ class FileSelectFrame(ttk.Frame):
     """급여대장 파일과 명부 위치를 고른다."""
 
     def __init__(self, master: tk.Misc, on_next: SelectHandler) -> None:
-        super().__init__(master, padding=24)
+        super().__init__(master, padding=(28, 20, 28, 24))
         self._on_next = on_next
         self._workbook_path: Path | None = None
         self._roster_path: Path | None = None
@@ -70,24 +75,27 @@ class FileSelectFrame(ttk.Frame):
         self._roster_text = tk.StringVar(value=NO_FILE_TEXT)
         self._roster_location = tk.StringVar(value=ROSTER_INSIDE)
         self._roster_sheet = tk.StringVar()
+        self._next_hint = tk.StringVar()
 
-        ttk.Label(self, text="급여명세서 PDF 만들기", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(self, text="급여대장과 명부를 골라 주세요", style=TITLE).pack(anchor="w")
         ttk.Label(
             self,
             text=(
-                "급여대장 엑셀 파일의 직원별 시트를 PDF로 만들고, 주민번호 뒷자리로 암호를 겁니다."
+                "직원별 시트를 PDF로 만들고, 주민번호 뒷자리로 암호를 겁니다. "
+                "파일은 이 PC 밖으로 나가지 않습니다."
             ),
-            wraplength=560,
-        ).pack(anchor="w", pady=(4, 20))
+            style=HINT,
+            wraplength=620,
+        ).pack(anchor="w", pady=(6, 20))
 
-        workbook_box = ttk.LabelFrame(self, text=WORKBOOK_TITLE, padding=12)
+        workbook_box = ttk.LabelFrame(self, text=WORKBOOK_TITLE, padding=(16, 12))
         workbook_box.pack(fill="x")
         ttk.Label(workbook_box, textvariable=self._workbook_text, wraplength=420).pack(
             side="left", fill="x", expand=True
         )
         ttk.Button(workbook_box, text="찾아보기…", command=self._choose_workbook).pack(side="right")
 
-        roster_box = ttk.LabelFrame(self, text=ROSTER_TITLE, padding=12)
+        roster_box = ttk.LabelFrame(self, text=ROSTER_TITLE, padding=(16, 12))
         roster_box.pack(fill="x", pady=(16, 0))
         ttk.Radiobutton(
             roster_box,
@@ -100,6 +108,9 @@ class FileSelectFrame(ttk.Frame):
             roster_box, textvariable=self._roster_sheet, state="readonly", width=24
         )
         self._sheet_combobox.grid(row=0, column=1, sticky="w", padx=(12, 0))
+        self._sheet_combobox.bind(
+            "<<ComboboxSelected>>", lambda _event: self._refresh_roster_widgets()
+        )
         ttk.Radiobutton(
             roster_box,
             text="별도 엑셀 파일 (첫 번째 시트)",
@@ -109,12 +120,16 @@ class FileSelectFrame(ttk.Frame):
         ).grid(row=1, column=0, sticky="w", pady=(8, 0))
         self._roster_button = ttk.Button(roster_box, text="찾아보기…", command=self._choose_roster)
         self._roster_button.grid(row=1, column=1, sticky="w", padx=(12, 0), pady=(8, 0))
-        ttk.Label(roster_box, textvariable=self._roster_text, wraplength=520).grid(
-            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0)
+        ttk.Label(roster_box, textvariable=self._roster_text, wraplength=560).grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(6, 0)
         )
 
-        self._next_button = ttk.Button(self, text="다음 ›", command=self._go_next)
-        self._next_button.pack(anchor="e", pady=(24, 0))
+        footer = ttk.Frame(self)
+        footer.pack(fill="x", side="bottom", pady=(24, 0))
+        self._next_button = ttk.Button(footer, text="다음 ›", style=PRIMARY, command=self._go_next)
+        self._next_button.pack(side="right")
+        # '다음'을 왜 누를 수 없는지 버튼 옆에 알려 준다.
+        ttk.Label(footer, textvariable=self._next_hint, style=HINT).pack(side="right", padx=(0, 12))
 
         self.drop_enabled = enable_file_drop(
             workbook_box, self.drop_workbook, title=WORKBOOK_TITLE
@@ -219,6 +234,16 @@ class FileSelectFrame(ttk.Frame):
         self._sheet_combobox.configure(state="readonly" if is_inside else "disabled")
         self._roster_button.configure(state="disabled" if is_inside else "normal")
         self._next_button.configure(state="normal" if self._can_go_next() else "disabled")
+        self._next_hint.set(self.next_hint)
+
+    @property
+    def next_hint(self) -> str:
+        """'다음' 버튼 옆 안내. 누를 수 없으면 무엇이 빠졌는지 알려 준다."""
+        if self._workbook_path is None:
+            return NEED_WORKBOOK_HINT
+        if self._roster_location.get() == ROSTER_INSIDE:
+            return READY_HINT if self._roster_sheet.get() else NEED_ROSTER_SHEET_HINT
+        return READY_HINT if self._roster_path is not None else NEED_ROSTER_FILE_HINT
 
     def _can_go_next(self) -> bool:
         if self._workbook_path is None:
