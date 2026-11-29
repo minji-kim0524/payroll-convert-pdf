@@ -17,12 +17,14 @@ from make_fixtures import (
 from tk_helpers import make_hidden_root
 
 from payslip.converters.base import ConversionError
+from payslip.core.pipeline import Report
 from payslip.core.roster import MatchedEmployee
 from payslip.ui import app as app_module
 from payslip.ui.app import App
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.result import ResultFrame
+from payslip.ui.theme import CURRENT_STEP, STEP
 
 
 class BlankPdfConverter:
@@ -78,6 +80,18 @@ def test_app_starts_on_file_select_screen(root):
     app = App(root, converter_factory=BlankPdfConverter)
 
     assert isinstance(app.current_frame, FileSelectFrame)
+
+
+def test_app_masthead_marks_current_step(root, tmp_path):
+    app = App(root, converter_factory=BlankPdfConverter)
+    assert app.current_step == 0
+    assert app._step_labels[0].cget("style") == CURRENT_STEP
+
+    app.show_result(Report((), ()), tmp_path)
+
+    assert app.current_step == 3
+    styles = [str(label.cget("style")) for label in app._step_labels]
+    assert styles == [STEP, STEP, STEP, CURRENT_STEP]
 
 
 def test_app_full_flow_creates_payslips_and_shows_result(root, tmp_path):

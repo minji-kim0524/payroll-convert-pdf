@@ -308,3 +308,45 @@ def test_file_selection_repr_hides_passwords(workbook):
     selection = FileSelection(workbook, workbook, None, "secret-1", "secret-2")
 
     assert "secret" not in repr(selection)
+
+
+# ── '다음' 버튼 옆 안내 ───────────────────────────
+
+
+def test_next_hint_asks_for_workbook_first(plain_root):
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None)
+
+    assert frame.next_hint == drop_zone.NEED_WORKBOOK_HINT
+
+
+def test_next_hint_ready_after_workbook_with_roster_sheet(plain_root, workbook):
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None)
+
+    frame.drop_workbook([workbook])
+
+    assert frame.next_hint == drop_zone.READY_HINT
+
+
+def test_next_hint_asks_for_roster_file_when_separate(plain_root, workbook):
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None)
+    frame.drop_workbook([workbook])
+
+    frame._roster_location.set(ROSTER_SEPARATE)
+    frame._refresh_roster_widgets()
+
+    assert frame.next_hint == drop_zone.NEED_ROSTER_FILE_HINT
+    assert not _next_enabled(frame)
+
+
+def test_choosing_roster_sheet_enables_next(plain_root, workbook):
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None)
+    frame.drop_workbook([workbook])
+    frame._roster_sheet.set("")
+    frame._refresh_roster_widgets()
+    assert not _next_enabled(frame)
+
+    frame._roster_sheet.set("직원명부")
+    frame._sheet_combobox.event_generate("<<ComboboxSelected>>")
+
+    assert _next_enabled(frame)
+    assert frame.next_hint == drop_zone.READY_HINT

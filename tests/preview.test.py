@@ -150,3 +150,24 @@ def test_pay_period_and_base_dir_override_defaults(root, tmp_path):
     frame = _make_frame(root, [LEE], [], pay_period=9, base_dir=tmp_path)
 
     assert frame.output_dir == tmp_path / "9월 급여명세서"
+
+
+# ── 고른 직원 수·한꺼번에 고르기 ─────────────────
+
+
+def test_selected_text_counts_selected_employees(root):
+    frame = _make_frame(root, [KIM_3, LEE], [], selected_sheets={"이영희"})
+
+    assert frame.selected_text == "2명 중 1명 고름"
+
+
+def test_clear_all_then_select_all(root):
+    frame = _make_frame(root, [KIM_3, LEE], [])
+
+    frame.clear_all()
+    assert frame.selected_sheet_names == []
+    assert frame.selected_text == "2명 중 0명 고름"
+
+    frame.select_all()
+    assert frame.selected_sheet_names == ["김민지(3)", "이영희"]
+    assert frame.selected_text == "2명 중 2명 고름"
