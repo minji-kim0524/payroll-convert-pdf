@@ -19,6 +19,7 @@ from payslip.core.workbook import (
     guess_roster_sheet,
     load_sheet_names,
 )
+from payslip.ui.dpi import scaled
 from payslip.ui.theme import HINT, PRIMARY, TITLE
 
 EXCEL_FILE_TYPES = [("엑셀 파일", "*.xlsx *.xlsm"), ("모든 파일", "*.*")]
@@ -85,14 +86,14 @@ class FileSelectFrame(ttk.Frame):
                 "파일은 이 PC 밖으로 나가지 않습니다."
             ),
             style=HINT,
-            wraplength=620,
+            wraplength=scaled(self, 620),
         ).pack(anchor="w", pady=(6, 20))
 
         workbook_box = ttk.LabelFrame(self, text=WORKBOOK_TITLE, padding=(16, 12))
         workbook_box.pack(fill="x")
-        ttk.Label(workbook_box, textvariable=self._workbook_text, wraplength=420).pack(
-            side="left", fill="x", expand=True
-        )
+        ttk.Label(
+            workbook_box, textvariable=self._workbook_text, wraplength=scaled(self, 420)
+        ).pack(side="left", fill="x", expand=True)
         ttk.Button(workbook_box, text="찾아보기…", command=self._choose_workbook).pack(side="right")
 
         roster_box = ttk.LabelFrame(self, text=ROSTER_TITLE, padding=(16, 12))
@@ -120,7 +121,7 @@ class FileSelectFrame(ttk.Frame):
         ).grid(row=1, column=0, sticky="w", pady=(8, 0))
         self._roster_button = ttk.Button(roster_box, text="찾아보기…", command=self._choose_roster)
         self._roster_button.grid(row=1, column=1, sticky="w", padx=(12, 0), pady=(8, 0))
-        ttk.Label(roster_box, textvariable=self._roster_text, wraplength=560).grid(
+        ttk.Label(roster_box, textvariable=self._roster_text, wraplength=scaled(self, 560)).grid(
             row=2, column=0, columnspan=2, sticky="w", pady=(6, 0)
         )
 

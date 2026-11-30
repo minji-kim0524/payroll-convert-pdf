@@ -17,6 +17,7 @@ from payslip.converters.base import PdfConverter
 from payslip.core.pipeline import Preview, Report, build_preview, run_generation
 from payslip.core.roster import MatchedEmployee, RosterFormatError
 from payslip.core.workbook import WorkbookOpenError
+from payslip.ui.dpi import enable_dpi_awareness, scaled
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.progress import ProgressFrame
@@ -33,7 +34,9 @@ from payslip.ui.theme import (
 WINDOW_TITLE = "급여명세서 PDF 만들기"
 SERVICE_KICKER = "PAYSLIP  ·  PDF"
 STEP_NAMES = ("파일 선택", "미리보기", "만들기", "완료")
-WINDOW_SIZE = "720x680"
+WINDOW_SIZE = (720, 680)  # 100% 배율 기준 (너비, 높이)
+MIN_WINDOW_SIZE = (720, 620)
+SCREEN_MARGIN = 80  # 작업 표시줄·창 제목 줄 몫으로 남겨 둘 높이
 QUEUE_POLL_MS = 100
 
 
@@ -58,8 +61,9 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.request_close)
         if sys.platform == "darwin":
             root.createcommand("::tk::mac::Quit", self.request_close)  # Cmd+Q
-        root.geometry(WINDOW_SIZE)
-        root.minsize(720, 620)
+        width, height = _fit_to_screen(root, WINDOW_SIZE)
+        root.geometry(f"{width}x{height}")
+        root.minsize(*_fit_to_screen(root, MIN_WINDOW_SIZE))
         apply_theme(root)
         self._step_labels = self._build_masthead()
         self.show_file_select()
@@ -259,11 +263,20 @@ class App:
         )
 
 
+def _fit_to_screen(root: tk.Misc, size: tuple[int, int]) -> tuple[int, int]:
+    """100% 배율 기준 창 크기를 지금 배율에 맞춰 키우되, 화면보다 커지지 않게 한다."""
+    width, height = (scaled(root, value) for value in size)
+    max_height = root.winfo_screenheight() - scaled(root, SCREEN_MARGIN)
+    return min(width, root.winfo_screenwidth()), min(height, max_height)
+
+
 def create_root() -> tk.Tk:
     """프로그램 창을 만들고, 가능하면 파일 끌어다 놓기(tkdnd)를 켠다.
 
+    Windows 화면 배율을 따르도록 창을 만들기 전에 알린다. (안 그러면 125% 이상에서 글자가 흐릿하다)
     tkinterdnd2가 없거나 이 PC에서 tkdnd를 불러오지 못해도 창은 뜬다. ('찾아보기'만 쓸 수 있다)
     """
+    enable_dpi_awareness()
     root = tk.Tk()
     try:
         from tkinterdnd2 import TkinterDnD

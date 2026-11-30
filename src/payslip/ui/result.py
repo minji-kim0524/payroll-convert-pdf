@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 from payslip import config
 from payslip.core.archive import ArchiveError, write_result_archive
 from payslip.core.pipeline import Report
+from payslip.ui.dpi import scaled
 from payslip.ui.messages import format_report_summary
 from payslip.ui.theme import HINT, PRIMARY, STRONG, TITLE
 
@@ -38,9 +39,9 @@ class ResultFrame(ttk.Frame):
         ttk.Label(self, text=format_report_summary(report), style=STRONG).pack(
             anchor="w", pady=(8, 0)
         )
-        ttk.Label(self, text=f"저장 위치  {output_dir}", style=HINT, wraplength=600).pack(
-            anchor="w", pady=(4, 18)
-        )
+        ttk.Label(
+            self, text=f"저장 위치  {output_dir}", style=HINT, wraplength=scaled(self, 600)
+        ).pack(anchor="w", pady=(4, 18))
 
         if report.failed:
             failure_box = ttk.LabelFrame(
@@ -52,8 +53,8 @@ class ResultFrame(ttk.Frame):
             )
             table.heading("sheet", text="시트(직원)")
             table.heading("reason", text="이유")
-            table.column("sheet", width=140, stretch=False)
-            table.column("reason", width=420)
+            table.column("sheet", width=scaled(self, 140), stretch=False)
+            table.column("reason", width=scaled(self, 420))
             for failure in report.failed:
                 table.insert("", "end", values=(failure.sheet_name, failure.reason))
             table.pack(fill="both", expand=True)

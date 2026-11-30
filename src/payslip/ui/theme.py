@@ -12,6 +12,8 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
+from payslip.ui.dpi import scaled
+
 INK = "#1C1C1C"
 PAPER = "#F6F4EF"
 ACCENT = "#1F3A5F"
@@ -137,7 +139,12 @@ def apply_theme(root: tk.Tk) -> None:
     # 버튼: 보조 버튼은 테두리만, 주요 버튼은 남색으로 채운다.
     # 누를 수 없을 때는 테두리를 없애 글자만 남긴다. (색을 더하지 않고 구분)
     style.configure(
-        "TButton", padding=(14, 6), relief="solid", borderwidth=1, bordercolor=INK, anchor="center"
+        "TButton",
+        padding=(scaled(root, 14), scaled(root, 6)),
+        relief="solid",
+        borderwidth=1,
+        bordercolor=INK,
+        anchor="center",
     )
     style.map(
         "TButton",
@@ -190,12 +197,16 @@ def apply_theme(root: tk.Tk) -> None:
         bordercolor=INK,
         lightcolor=ACCENT,
         darkcolor=ACCENT,
-        thickness=10,
+        thickness=scaled(root, 10),
     )
 
     # 표·스크롤 막대
     style.configure(
-        "Treeview", rowheight=26, borderwidth=0, background=PAPER, fieldbackground=PAPER
+        "Treeview",
+        rowheight=scaled(root, 26),
+        borderwidth=0,
+        background=PAPER,
+        fieldbackground=PAPER,
     )
     style.map(
         "Treeview",
@@ -206,7 +217,11 @@ def apply_theme(root: tk.Tk) -> None:
     style.configure("Treeview.Heading", font=strong, relief="flat", borderwidth=0)
     style.map("Treeview.Heading", background=[("active", PAPER)])
     style.configure(
-        "Vertical.TScrollbar", background=PAPER, troughcolor=PAPER, bordercolor=PAPER, arrowsize=12
+        "Vertical.TScrollbar",
+        background=PAPER,
+        troughcolor=PAPER,
+        bordercolor=PAPER,
+        arrowsize=scaled(root, 12),
     )
     style.map("Vertical.TScrollbar", background=[("active", PAPER)])
 

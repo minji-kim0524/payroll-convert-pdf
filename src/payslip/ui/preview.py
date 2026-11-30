@@ -13,6 +13,7 @@ from payslip.core.naming import make_output_dirname
 from payslip.core.period import parse_pay_period
 from payslip.core.pipeline import Preview
 from payslip.core.roster import MatchedEmployee, with_phone_suffix
+from payslip.ui.dpi import scaled
 from payslip.ui.messages import (
     format_employee_line,
     format_phone_prompt,
@@ -86,7 +87,7 @@ class PreviewFrame(ttk.Frame):
             employee_box,
             text="누르면 고르거나 뺍니다. 뺀 직원은 만들지 않습니다.",
             style=HINT,
-            wraplength=260,
+            wraplength=scaled(self, 260),
         ).pack(side="top", anchor="w", pady=(0, 6))
         self._employee_list = tk.Listbox(
             employee_box, selectmode="multiple", exportselection=False, height=8, width=24
@@ -111,7 +112,7 @@ class PreviewFrame(ttk.Frame):
                 problem_box,
                 text="아래 직원은 만들지 않습니다. 고친 뒤 다시 불러오세요.",
                 style=HINT,
-                wraplength=240,
+                wraplength=scaled(self, 240),
             ).pack(side="top", anchor="w", pady=(0, 6))
         problem_lines = problem_lines or [NO_PROBLEM_TEXT]
         problem_text = tk.Text(
@@ -150,9 +151,9 @@ class PreviewFrame(ttk.Frame):
             ).grid(row=0, column=3, sticky="w", padx=(12, 0))
 
         ttk.Label(options, text="저장 위치").grid(row=1, column=0, sticky="w", pady=(8, 0))
-        ttk.Label(options, textvariable=self._output_text, style=HINT, wraplength=400).grid(
-            row=1, column=1, columnspan=3, sticky="w", padx=(8, 0), pady=(8, 0)
-        )
+        ttk.Label(
+            options, textvariable=self._output_text, style=HINT, wraplength=scaled(self, 400)
+        ).grid(row=1, column=1, columnspan=3, sticky="w", padx=(8, 0), pady=(8, 0))
         ttk.Button(options, text="바꾸기…", command=self._choose_base_dir).grid(
             row=1, column=4, sticky="e", pady=(8, 0)
         )
