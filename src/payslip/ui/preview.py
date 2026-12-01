@@ -48,6 +48,7 @@ class PreviewFrame(ttk.Frame):
         """
         super().__init__(master, padding=(28, 20, 28, 24))
         self._preview = preview
+        self._on_back = on_back
         self._on_generate = on_generate
         self._employees = list(preview.roster_match.matched)
         self._base_dir = base_dir or preview.workbook_path.parent
@@ -98,6 +99,8 @@ class PreviewFrame(ttk.Frame):
                 self._employee_list.selection_set(index)
         self._employee_list.bind("<<ListboxSelect>>", lambda _event: self._refresh_selected_text())
         _add_scrollbar(employee_box, self._employee_list)
+        # 화면에는 목록 아래에 있으므로 Tab도 목록 다음에 오게 한다.
+        employee_footer.lift()
 
         problem_lines = format_problem_lines(preview)
         problem_title = (
@@ -124,6 +127,7 @@ class PreviewFrame(ttk.Frame):
             padx=8,
             pady=6,
             spacing3=4,
+            takefocus=0,  # 읽기만 하는 칸이라 Tab으로 들르지 않는다
         )
         problem_text.insert("1.0", "\n".join(problem_lines))
         problem_text.configure(state="disabled")
@@ -185,6 +189,18 @@ class PreviewFrame(ttk.Frame):
     def output_dir(self) -> Path | None:
         """지금 귀속월·저장 위치로 정해지는 결과 폴더. 귀속월이 틀리면 None."""
         return self._output_dir()
+
+    @property
+    def initial_focus(self) -> tk.Misc:
+        return self._employee_list
+
+    def default_action(self) -> None:
+        """Enter: 'PDF 만들기'."""
+        self._start()
+
+    def back_action(self) -> None:
+        """Esc: '이전'."""
+        self._on_back()
 
     @property
     def selected_text(self) -> str:

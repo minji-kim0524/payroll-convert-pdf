@@ -38,6 +38,7 @@ WINDOW_SIZE = (720, 680)  # 100% 배율 기준 (너비, 높이)
 MIN_WINDOW_SIZE = (720, 620)
 SCREEN_MARGIN = 80  # 작업 표시줄·창 제목 줄 몫으로 남겨 둘 높이
 QUEUE_POLL_MS = 100
+ENTER_KEYS = ("<Return>", "<KP_Enter>")
 
 
 class App:
@@ -65,6 +66,10 @@ class App:
         root.geometry(f"{width}x{height}")
         root.minsize(*_fit_to_screen(root, MIN_WINDOW_SIZE))
         apply_theme(root)
+        # 마우스 없이도 쓸 수 있게: Enter는 지금 화면의 주요 버튼, Esc는 '이전'
+        for sequence in ENTER_KEYS:
+            root.bind(sequence, self.press_enter)
+        root.bind("<Escape>", self.press_escape)
         self._step_labels = self._build_masthead()
         self.show_file_select()
 
@@ -101,6 +106,21 @@ class App:
         for index, label in enumerate(self._step_labels):
             label.configure(style=CURRENT_STEP if index == step else STEP)
 
+    def press_enter(self, event: object = None) -> str:
+        """Enter: 초점이 버튼에 있으면 그 버튼을, 아니면 지금 화면의 주요 버튼을 누른다."""
+        focused = getattr(event, "widget", None)
+        if isinstance(focused, ttk.Button):
+            if focused.instate(["!disabled"]):
+                focused.invoke()
+        else:
+            _call_if_present(self._current, "default_action")
+        return "break"
+
+    def press_escape(self, event: object = None) -> str:
+        """Esc: 지금 화면에 '이전'이 있으면 누른다."""
+        _call_if_present(self._current, "back_action")
+        return "break"
+
     @property
     def is_generating(self) -> bool:
         return self._is_generating
@@ -122,6 +142,10 @@ class App:
         self._current = frame
         self._set_step(step)
         frame.pack(fill="both", expand=True)
+        # 화면이 바뀌면 그 화면에서 가장 먼저 쓸 곳으로 키보드 초점을 옮긴다.
+        initial_focus = getattr(frame, "initial_focus", None)
+        if initial_focus is not None:
+            initial_focus.focus_set()
 
     # ① 파일 선택
     def show_file_select(self) -> None:
@@ -261,6 +285,12 @@ class App:
             pay_period=pay_period,
             base_dir=output_dir.parent,
         )
+
+
+def _call_if_present(frame: object, name: str) -> None:
+    action = getattr(frame, name, None)
+    if callable(action):
+        action()
 
 
 def _fit_to_screen(root: tk.Misc, size: tuple[int, int]) -> tuple[int, int]:

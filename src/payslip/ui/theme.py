@@ -80,7 +80,8 @@ def apply_theme(root: tk.Tk) -> None:
         ("*Listbox.highlightBackground", INK),
         ("*Listbox.highlightThickness", 1),
         ("*Listbox.relief", "flat"),
-        ("*Listbox.activeStyle", "none"),
+        # 키보드로 옮겨 다닐 때 지금 줄을 밑줄로 보여 준다. (목록에 초점이 있을 때만 보인다)
+        ("*Listbox.activeStyle", "underline"),
         ("*Text.highlightBackground", INK),
         ("*Text.highlightThickness", 1),
         ("*Entry.highlightBackground", INK),
@@ -155,7 +156,15 @@ def apply_theme(root: tk.Tk) -> None:
         darkcolor=[("pressed", INK)],
         relief=[("disabled", "flat")],
     )
-    style.configure(PRIMARY, background=ACCENT, foreground=PAPER, bordercolor=ACCENT, font=strong)
+    # 주요 버튼은 남색 바탕이라 초점 테두리를 종이색으로 그린다.
+    style.configure(
+        PRIMARY,
+        background=ACCENT,
+        foreground=PAPER,
+        bordercolor=ACCENT,
+        focuscolor=PAPER,
+        font=strong,
+    )
     style.map(
         PRIMARY,
         background=[("pressed", INK), ("active", INK), ("disabled", PAPER)],

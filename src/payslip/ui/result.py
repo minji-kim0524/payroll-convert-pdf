@@ -61,7 +61,8 @@ class ResultFrame(ttk.Frame):
 
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", side="bottom", pady=(20, 0))
-        ttk.Button(buttons, text="처음으로", command=on_restart).pack(side="left")
+        restart_button = ttk.Button(buttons, text="처음으로", command=on_restart)
+        restart_button.pack(side="left")
         if report.failed and on_retry_failed is not None:
             ttk.Button(buttons, text="실패한 직원만 다시 만들기", command=on_retry_failed).pack(
                 side="left", padx=(8, 0)
@@ -73,8 +74,22 @@ class ResultFrame(ttk.Frame):
         ttk.Button(buttons, text="압축 파일로 저장…", command=self.save_archive).pack(
             side="right", padx=(0, 8)
         )
+        # 화면 왼쪽부터 Tab이 가도록 맨 오른쪽 버튼을 마지막 순서로 보낸다.
+        open_button.lift()
+        self._open_button = open_button
+        self._initial_focus: tk.Misc = open_button
         if not report.succeeded:
             open_button.configure(state="disabled")
+            self._initial_focus = restart_button
+
+    @property
+    def initial_focus(self) -> tk.Misc:
+        return self._initial_focus
+
+    def default_action(self) -> None:
+        """Enter: 만든 PDF가 있으면 '결과 폴더 열기'."""
+        if self._open_button.instate(["!disabled"]):
+            self._open_output_dir()
 
     @property
     def report(self) -> Report:

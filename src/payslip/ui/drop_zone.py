@@ -94,7 +94,10 @@ class FileSelectFrame(ttk.Frame):
         ttk.Label(
             workbook_box, textvariable=self._workbook_text, wraplength=scaled(self, 420)
         ).pack(side="left", fill="x", expand=True)
-        ttk.Button(workbook_box, text="찾아보기…", command=self._choose_workbook).pack(side="right")
+        self._workbook_button = ttk.Button(
+            workbook_box, text="찾아보기…", command=self._choose_workbook
+        )
+        self._workbook_button.pack(side="right")
 
         roster_box = ttk.LabelFrame(self, text=ROSTER_TITLE, padding=(16, 12))
         roster_box.pack(fill="x", pady=(16, 0))
@@ -139,6 +142,18 @@ class FileSelectFrame(ttk.Frame):
             self._workbook_text.set(NO_FILE_DROP_TEXT)
             self._roster_text.set(NO_FILE_DROP_TEXT)
         self._refresh_roster_widgets()
+
+    # ── 키보드 (app이 Enter를 받으면 부른다) ──
+    @property
+    def initial_focus(self) -> tk.Misc:
+        return self._workbook_button
+
+    def default_action(self) -> None:
+        """Enter: 준비가 되었으면 '다음'. 아니면 아무것도 하지 않는다.
+
+        (왜 넘어갈 수 없는지는 버튼 옆 안내가 보여 준다)
+        """
+        self._go_next()
 
     # ── 찾아보기 버튼 ──
     def _choose_workbook(self) -> None:
