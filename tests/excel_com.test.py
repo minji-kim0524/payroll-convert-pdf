@@ -21,8 +21,9 @@ XL_SHEET_VISIBLE = -1
 class FakeSheet:
     """가짜 시트. printed_pages를 주면 PageSetup.Pages.Count로 인쇄 쪽 수를 알려 준다.
 
-    grouped_pages는 묶인 시트가 함께 내보내질 때 PDF에 더 들어가는 쪽 수다.
+    grouped_pages는 이 시트와 묶인 다른 시트 수(각 1쪽)다. 묶인 채 내보내면 PDF에 더 들어간다.
     Select로 묶음을 풀면 더 들어가지 않는다. (can_select=False면 Select가 실패한다)
+    own_pages는 이 시트만 내보냈을 때의 PDF 쪽 수다. (Excel의 인쇄 쪽 수와 다를 수 있다)
     """
 
     def __init__(
@@ -33,12 +34,14 @@ class FakeSheet:
         printed_pages: int | None = None,
         grouped_pages: int = 0,
         can_select: bool = True,
+        own_pages: int = 1,
     ):
         self.Name = name
         self.Visible = visible
         self.fail = fail
         self.grouped_pages = grouped_pages
         self.can_select = can_select
+        self.own_pages = own_pages
         self.calls: list[str] = []
         self.exports: list[dict] = []
         if printed_pages is not None:
@@ -59,25 +62,40 @@ class FakeSheet:
         self.calls.append("Export")
         self.exports.append(options)
         writer = PdfWriter()
-        for _ in range(1 + self.grouped_pages):
+        for _ in range(self.own_pages + self.grouped_pages):
             writer.add_blank_page(width=200, height=200)
         with Path(options["Filename"]).open("wb") as output:
             writer.write(output)
 
 
 class FakeWorkbook:
-    def __init__(self, sheets: list[FakeSheet]):
+    """knows_selection=False면 선택된 시트 수를 알려 주지 못하는 Excel을 흉내 낸다."""
+
+    def __init__(self, sheets: list[FakeSheet], knows_selection: bool = True):
         self.Worksheets = sheets
+        self.knows_selection = knows_selection
         self.close_calls: list[dict] = []
+
+    def Windows(self, index):
+        if not self.knows_selection:
+            raise RuntimeError("창 정보 없음")
+        count = 1 + sum(sheet.grouped_pages for sheet in self.Worksheets)
+        return types.SimpleNamespace(SelectedSheets=types.SimpleNamespace(Count=count))
 
     def Close(self, **options):
         self.close_calls.append(options)
 
 
 class FakeWorkbooks:
-    def __init__(self, sheets_by_name: dict[str, list[FakeSheet]], fail_open: bool = False):
+    def __init__(
+        self,
+        sheets_by_name: dict[str, list[FakeSheet]],
+        fail_open: bool = False,
+        knows_selection: bool = True,
+    ):
         self.sheets_by_name = sheets_by_name
         self.fail_open = fail_open
+        self.knows_selection = knows_selection
         self.opened: list[tuple[str, dict]] = []
         self.workbooks: list[FakeWorkbook] = []
 
@@ -85,14 +103,19 @@ class FakeWorkbooks:
         if self.fail_open:
             raise RuntimeError("파일 손상")
         self.opened.append((path, options))
-        workbook = FakeWorkbook(self.sheets_by_name[Path(path).name])
+        workbook = FakeWorkbook(self.sheets_by_name[Path(path).name], self.knows_selection)
         self.workbooks.append(workbook)
         return workbook
 
 
 class FakeExcel:
-    def __init__(self, sheets_by_name: dict[str, list[FakeSheet]], fail_open: bool = False):
-        self.Workbooks = FakeWorkbooks(sheets_by_name, fail_open)
+    def __init__(
+        self,
+        sheets_by_name: dict[str, list[FakeSheet]],
+        fail_open: bool = False,
+        knows_selection: bool = True,
+    ):
+        self.Workbooks = FakeWorkbooks(sheets_by_name, fail_open, knows_selection)
         self.quit_count = 0
 
     def Quit(self):
@@ -185,9 +208,33 @@ def test_convert_grouped_sheets_ungrouped_by_select(tmp_path):
     assert output.is_file()
 
 
-def test_convert_extra_pages_from_other_sheets_rejected_and_deleted(tmp_path):
+def test_convert_still_grouped_after_select_rejected_before_export(tmp_path):
     sheet = FakeSheet("김철수", printed_pages=1, grouped_pages=1, can_select=False)
     excel = FakeExcel({"급여대장.xlsx": [sheet, FakeSheet("이영희")]})
+    output = tmp_path / "out.pdf"
+
+    with pytest.raises(ConversionError, match="시트 묶음"):
+        ExcelConverter(start_excel=lambda: excel).convert(
+            tmp_path / "급여대장.xlsx", "김철수", output
+        )
+    assert "Export" not in sheet.calls  # 다른 직원 내용이 섞인 PDF를 아예 만들지 않는다
+    assert not output.exists()
+
+
+def test_convert_more_pdf_pages_than_printed_pages_allowed_when_only_sheet_selected(tmp_path):
+    # 인쇄 쪽 수는 기본 프린터 기준이라 PDF가 더 길게 나올 수 있다. 묶음이 아니면 막지 않는다.
+    sheet = FakeSheet("김철수", printed_pages=1, own_pages=2)
+    excel = FakeExcel({"급여대장.xlsx": [sheet, FakeSheet("이영희")]})
+    output = tmp_path / "out.pdf"
+
+    ExcelConverter(start_excel=lambda: excel).convert(tmp_path / "급여대장.xlsx", "김철수", output)
+
+    assert output.is_file()
+
+
+def test_convert_unknown_selection_falls_back_to_page_check(tmp_path):
+    sheet = FakeSheet("김철수", printed_pages=1, grouped_pages=1, can_select=False)
+    excel = FakeExcel({"급여대장.xlsx": [sheet, FakeSheet("이영희")]}, knows_selection=False)
     output = tmp_path / "out.pdf"
 
     with pytest.raises(ConversionError, match="시트 묶음"):
@@ -197,9 +244,9 @@ def test_convert_extra_pages_from_other_sheets_rejected_and_deleted(tmp_path):
     assert not output.exists()  # 다른 직원 내용이 섞인 PDF를 남기지 않는다
 
 
-def test_convert_page_count_matches_printed_pages_succeeds(tmp_path):
+def test_convert_unknown_selection_page_count_matches_succeeds(tmp_path):
     sheet = FakeSheet("김철수", printed_pages=1, can_select=False)
-    excel = FakeExcel({"급여대장.xlsx": [sheet]})
+    excel = FakeExcel({"급여대장.xlsx": [sheet]}, knows_selection=False)
     output = tmp_path / "out.pdf"
 
     ExcelConverter(start_excel=lambda: excel).convert(tmp_path / "급여대장.xlsx", "김철수", output)
@@ -207,9 +254,9 @@ def test_convert_page_count_matches_printed_pages_succeeds(tmp_path):
     assert output.is_file()
 
 
-def test_convert_unknown_printed_pages_skips_page_check(tmp_path):
-    sheet = FakeSheet("김철수", grouped_pages=1, can_select=False)  # 오래된 Excel: Pages 없음
-    excel = FakeExcel({"급여대장.xlsx": [sheet]})
+def test_convert_unknown_selection_and_printed_pages_skips_checks(tmp_path):
+    sheet = FakeSheet("김철수", own_pages=3)  # 오래된 Excel: Pages도 창 정보도 없음
+    excel = FakeExcel({"급여대장.xlsx": [sheet]}, knows_selection=False)
     output = tmp_path / "out.pdf"
 
     ExcelConverter(start_excel=lambda: excel).convert(tmp_path / "급여대장.xlsx", "김철수", output)
