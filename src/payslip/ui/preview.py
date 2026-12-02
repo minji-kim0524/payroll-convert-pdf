@@ -134,7 +134,6 @@ class PreviewFrame(ttk.Frame):
         _add_scrollbar(problem_box, problem_text)
 
         options = ttk.Frame(self)
-        options.pack(fill="x", pady=(18, 0))
         ttk.Label(options, text="귀속월").grid(row=0, column=0, sticky="w")
         period_spinbox = ttk.Spinbox(
             options,
@@ -164,7 +163,10 @@ class PreviewFrame(ttk.Frame):
         options.columnconfigure(3, weight=1)
 
         buttons = ttk.Frame(self)
-        buttons.pack(fill="x", pady=(20, 0))
+        # 버튼 줄과 옵션 칸이 먼저 자리를 잡게 한다. (창이 내용보다 작으면 pack은 나중에 넣은 것부터
+        # 자르므로, 그러면 직원 목록이 줄어든다) 만든 순서는 그대로라 Tab 순서는 바뀌지 않는다.
+        buttons.pack(fill="x", side="bottom", pady=(20, 0), before=self.pack_slaves()[0])
+        options.pack(fill="x", side="bottom", pady=(18, 0), before=self.pack_slaves()[1])
         ttk.Button(buttons, text="‹ 이전", command=on_back).pack(side="left")
         ttk.Button(buttons, text="PDF 만들기", style=PRIMARY, command=self._start).pack(
             side="right"

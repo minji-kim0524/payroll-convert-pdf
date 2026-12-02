@@ -129,7 +129,8 @@ class FileSelectFrame(ttk.Frame):
         )
 
         footer = ttk.Frame(self)
-        footer.pack(fill="x", side="bottom", pady=(24, 0))
+        # '다음' 줄이 먼저 자리를 잡게 한다. (창이 내용보다 작으면 pack은 나중에 넣은 것부터 자른다)
+        footer.pack(fill="x", side="bottom", pady=(24, 0), before=self.pack_slaves()[0])
         self._next_button = ttk.Button(footer, text="다음 ›", style=PRIMARY, command=self._go_next)
         self._next_button.pack(side="right")
         # '다음'을 왜 누를 수 없는지 버튼 옆에 알려 준다.

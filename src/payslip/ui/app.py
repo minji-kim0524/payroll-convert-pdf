@@ -62,8 +62,8 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.request_close)
         if sys.platform == "darwin":
             root.createcommand("::tk::mac::Quit", self.request_close)  # Cmd+Q
-        width, height = _fit_to_screen(root, WINDOW_SIZE)
-        root.geometry(f"{width}x{height}")
+        self._window_size = _fit_to_screen(root, WINDOW_SIZE)
+        root.geometry("{}x{}".format(*self._window_size))
         root.minsize(*_fit_to_screen(root, MIN_WINDOW_SIZE))
         apply_theme(root)
         # 마우스 없이도 쓸 수 있게: Enter는 지금 화면의 주요 버튼, Esc는 '이전'
@@ -142,10 +142,24 @@ class App:
         self._current = frame
         self._set_step(step)
         frame.pack(fill="both", expand=True)
+        self._grow_to_fit_content()
         # 화면이 바뀌면 그 화면에서 가장 먼저 쓸 곳으로 키보드 초점을 옮긴다.
         initial_focus = getattr(frame, "initial_focus", None)
         if initial_focus is not None:
             initial_focus.focus_set()
+
+    def _grow_to_fit_content(self) -> None:
+        """화면 내용이 창보다 크면 화면을 넘지 않는 선에서 창을 키운다. 줄이지는 않는다.
+
+        Windows는 한글 글꼴이 Mac보다 커서 미리보기 화면이 기본 창 크기를 넘을 수 있다.
+        """
+        self.root.update_idletasks()
+        width = max(self._window_size[0], self.root.winfo_width(), self.root.winfo_reqwidth())
+        height = max(self._window_size[1], self.root.winfo_height(), self.root.winfo_reqheight())
+        wanted = _clamp_to_screen(self.root, (width, height))
+        if wanted != self._window_size:
+            self._window_size = wanted
+            self.root.geometry("{}x{}".format(*wanted))
 
     # ① 파일 선택
     def show_file_select(self) -> None:
@@ -295,9 +309,13 @@ def _call_if_present(frame: object, name: str) -> None:
 
 def _fit_to_screen(root: tk.Misc, size: tuple[int, int]) -> tuple[int, int]:
     """100% 배율 기준 창 크기를 지금 배율에 맞춰 키우되, 화면보다 커지지 않게 한다."""
-    width, height = (scaled(root, value) for value in size)
+    return _clamp_to_screen(root, (scaled(root, size[0]), scaled(root, size[1])))
+
+
+def _clamp_to_screen(root: tk.Misc, size: tuple[int, int]) -> tuple[int, int]:
+    """픽셀 크기를 화면 안에 들어가게 줄인다. (아래쪽은 작업 표시줄·Dock 자리를 남긴다)"""
     max_height = root.winfo_screenheight() - scaled(root, SCREEN_MARGIN)
-    return min(width, root.winfo_screenwidth()), min(height, max_height)
+    return min(size[0], root.winfo_screenwidth()), min(size[1], max_height)
 
 
 def create_root() -> tk.Tk:

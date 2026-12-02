@@ -60,7 +60,8 @@ class ResultFrame(ttk.Frame):
             table.pack(fill="both", expand=True)
 
         buttons = ttk.Frame(self)
-        buttons.pack(fill="x", side="bottom", pady=(20, 0))
+        # 버튼 줄이 먼저 자리를 잡게 한다. (창이 내용보다 작으면 pack은 나중에 넣은 것부터 자른다)
+        buttons.pack(fill="x", side="bottom", pady=(20, 0), before=self.pack_slaves()[0])
         restart_button = ttk.Button(buttons, text="처음으로", command=on_restart)
         restart_button.pack(side="left")
         if report.failed and on_retry_failed is not None:
