@@ -203,6 +203,24 @@ def test_tab_order_on_result_goes_left_to_right(root, app, tmp_path):
     ]
 
 
+def shrink_window(root, height):
+    """Windows처럼 글꼴이 커서 내용이 창보다 큰 상태를 흉내 낸다."""
+    root.minsize(1, 1)
+    root.geometry(f"720x{height}")
+
+
+@pytest.mark.parametrize("height", [680, 480])
+def test_buttons_stay_when_window_is_shorter_than_content(root, app, workbook, tmp_path, height):
+    frame = show_preview(app, workbook)
+    shrink_window(root, height)
+    order = tab_order(root, frame.initial_focus)
+    assert "‹ 이전" in order and "PDF 만들기" in order  # 직원 목록이 줄어들고 버튼은 남는다
+
+    app.show_result(Report((Path("a.pdf"),), (Failure("이영희", "이유"),)), tmp_path)
+    shrink_window(root, height)
+    assert "처음으로" in tab_order(root, app.current_frame.initial_focus)
+
+
 def _fake_preview():
     employee = MatchedEmployee("이영희", "0000004")
     return Preview(

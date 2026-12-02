@@ -153,3 +153,29 @@ def test_create_root_announces_dpi_awareness_before_making_window(monkeypatch):
     window = app_module.create_root()
     window.destroy()
     assert order[:2] == ["dpi", "window"]
+
+
+def test_window_grows_when_content_is_taller(root, monkeypatch):
+    set_screen_percent(root, 100)
+    # 기본 크기와 최소 크기를 내용보다 작게 해서, 내용에 맞춰 커지는지 본다.
+    monkeypatch.setattr(app_module, "WINDOW_SIZE", (720, 200))
+    monkeypatch.setattr(app_module, "MIN_WINDOW_SIZE", (720, 100))
+    fake_screen(monkeypatch, root, 1920, 1080)
+    requested = []
+    monkeypatch.setattr(root, "geometry", requested.append)
+    App(root, converter_factory=lambda: None)
+    width, height = (int(value) for value in requested[-1].split("x"))
+    assert width == 720
+    assert height == root.winfo_reqheight() > 200
+
+
+def test_window_grows_only_up_to_screen(root, monkeypatch):
+    set_screen_percent(root, 100)
+    monkeypatch.setattr(app_module, "WINDOW_SIZE", (720, 200))
+    monkeypatch.setattr(app_module, "MIN_WINDOW_SIZE", (720, 100))
+    fake_screen(monkeypatch, root, 1024, 480)
+    requested = []
+    monkeypatch.setattr(root, "geometry", requested.append)
+    App(root, converter_factory=lambda: None)
+    assert root.winfo_reqheight() > 480 - app_module.SCREEN_MARGIN
+    assert requested == ["720x200", f"720x{480 - app_module.SCREEN_MARGIN}"]
