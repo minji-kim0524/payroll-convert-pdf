@@ -30,9 +30,9 @@ jobs:
       matrix:
         python-version: ["3.11", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -61,16 +61,25 @@ jobs:
   libreoffice:
     name: LibreOffice 변환 (Excel 없는 PC)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
+      # 설치 파일을 내려받다 멈추는 일이 있어(30분 동안 멈춘 적이 있다) 10분이 지나면 한 번 더 시도한다.
       - name: LibreOffice 설치
+        id: install-libreoffice
+        continue-on-error: true
+        timeout-minutes: 10
         run: choco install libreoffice-fresh --no-progress -y
+
+      - name: LibreOffice 설치 (다시 시도)
+        if: steps.install-libreoffice.outcome == 'failure'
+        timeout-minutes: 10
+        run: choco install libreoffice-fresh --no-progress -y --force
 
       - name: 패키지 설치
         run: python -m pip install -e ".[dev]"
@@ -92,9 +101,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
@@ -123,7 +132,7 @@ jobs:
           if (-not $title) { throw "60초 안에 '급여명세서 PDF 만들기' 창이 뜨지 않았습니다." }
           Write-Output "창이 떴습니다: $title"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: PayslipPDF-exe
           path: dist/PayslipPDF.exe
