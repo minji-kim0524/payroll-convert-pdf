@@ -1,6 +1,6 @@
 [project]
 name = "payslip"
-version = "0.1.0"
+dynamic = ["version"]                         # src/payslip/__init__.py의 __version__
 description = "엑셀 급여대장의 직원별 탭을 암호가 걸린 급여명세서 PDF로 변환하는 데스크톱 프로그램"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,6 +24,9 @@ build = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/payslip/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/payslip"]

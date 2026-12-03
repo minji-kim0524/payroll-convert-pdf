@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection
 from pathlib import Path
 from tkinter import messagebox, ttk
 
+from payslip import __version__
 from payslip.converters import get_converter
 from payslip.converters.base import PdfConverter
 from payslip.core.pipeline import Preview, Report, build_preview, run_generation
@@ -33,6 +34,8 @@ from payslip.ui.theme import (
 
 WINDOW_TITLE = "급여명세서 PDF 만들기"
 SERVICE_KICKER = "PAYSLIP  ·  PDF"
+# 문의할 때 어느 버전인지 알 수 있게 머리 오른쪽 위에 작게 보여 준다.
+VERSION_TEXT = f"v{__version__}"
 STEP_NAMES = ("파일 선택", "미리보기", "만들기", "완료")
 WINDOW_SIZE = (720, 680)  # 100% 배율 기준 (너비, 높이)
 MIN_WINDOW_SIZE = (720, 620)
@@ -83,10 +86,14 @@ class App:
         return self._step
 
     def _build_masthead(self) -> list[ttk.Label]:
-        """모든 화면 위에 남는 머리: 서비스명(명조)과 4단계 중 지금 위치."""
+        """모든 화면 위에 남는 머리: 서비스명(명조)·버전과 4단계 중 지금 위치."""
         masthead = ttk.Frame(self.root, padding=(28, 20, 28, 0))
         masthead.pack(fill="x")
-        ttk.Label(masthead, text=SERVICE_KICKER, style=KICKER).pack(anchor="w")
+        kicker_row = ttk.Frame(masthead)
+        kicker_row.pack(fill="x")
+        ttk.Label(kicker_row, text=SERVICE_KICKER, style=KICKER).pack(side="left")
+        self.version_label = ttk.Label(kicker_row, text=VERSION_TEXT, style=STEP)
+        self.version_label.pack(side="right")
         row = ttk.Frame(masthead)
         row.pack(fill="x", pady=(2, 12))
         ttk.Label(row, text=WINDOW_TITLE, style=MASTHEAD).pack(side="left")
