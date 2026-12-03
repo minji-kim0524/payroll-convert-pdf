@@ -12,9 +12,10 @@ from make_fixtures import (
     fake_roster_rows,
     write_blank_pdf,
 )
-from pypdf import PasswordType, PdfReader
+from pypdf import PasswordType, PdfReader, PdfWriter
 
 from payslip.converters.base import ConversionError
+from payslip.core import pipeline
 from payslip.core.pipeline import build_preview, generate_payslips, run_generation
 from payslip.core.roster import MatchedEmployee
 
@@ -218,6 +219,29 @@ def test_generate_payslips_existing_file_is_not_overwritten(tmp_path):
     assert existing.read_bytes() == b"existing"
     assert "이미 있습니다" in report.failed[0].reason
     assert converter.converted == ["이영희"]  # 이미 있으면 변환도 하지 않는다
+
+
+def test_generate_payslips_deletes_pdf_that_fails_encryption_check(tmp_path, monkeypatch):
+    real_encrypt = pipeline.encrypt_pdf
+
+    def weak_for_kim(source, destination, password):
+        if "김철수" in destination.name:  # 이 직원만 약한 방식으로 암호가 걸렸다고 하자
+            writer = PdfWriter(clone_from=source)
+            writer.encrypt(password, algorithm="RC4-128")
+            writer.write(destination)
+        else:
+            real_encrypt(source, destination, password)
+
+    monkeypatch.setattr(pipeline, "encrypt_pdf", weak_for_kim)
+    output_dir = tmp_path / "out"
+
+    report = generate_payslips(tmp_path / "x.xlsx", EMPLOYEES, 10, output_dir, FakeConverter())
+
+    assert report.failed[0].sheet_name == "김철수"
+    assert "암호 확인에 실패해 만든 PDF를 지웠습니다" in report.failed[0].reason
+    assert "AES-256" in report.failed[0].reason
+    assert not (output_dir / "10월 급여명세서(김철수).pdf").exists()
+    assert [path.name for path in report.succeeded] == ["10월 급여명세서(이영희).pdf"]
 
 
 @pytest.mark.parametrize("crash", [False, True])
