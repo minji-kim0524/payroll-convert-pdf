@@ -10,7 +10,7 @@ from pathlib import Path
 
 from payslip import config
 from payslip.converters.base import ConversionError, PdfConverter
-from payslip.core.encrypt import encrypt_pdf
+from payslip.core.encrypt import EncryptionCheckError, encrypt_pdf, verify_encrypted_pdf
 from payslip.core.naming import make_payslip_filename
 from payslip.core.period import guess_pay_period
 from payslip.core.roster import (
@@ -111,6 +111,7 @@ def generate_payslips(
     """직원마다 시트 → PDF 변환 → 암호화를 하고 결과를 모아 돌려준다.
 
     한 명이 실패해도 나머지는 계속 만든다. 암호화 전 PDF는 임시 폴더에만 두고 바로 지운다.
+    만든 PDF는 다시 열어 암호를 확인하고, 확인에 실패하면 그 PDF를 지우고 실패로 올린다.
     on_progress를 주면 직원마다 처리 직전에, 그리고 모두 끝난 뒤에 한 번 더 부른다.
     """
     total = len(employees)
@@ -130,6 +131,17 @@ def generate_payslips(
                     raise FileExistsError
                 converter.convert(workbook_path, employee.sheet_name, plain_pdf)
                 encrypt_pdf(plain_pdf, destination, employee.password)
+                try:
+                    verify_encrypted_pdf(plain_pdf, destination, employee.password)
+                except EncryptionCheckError:
+                    destination.unlink(missing_ok=True)  # 암호를 믿을 수 없는 PDF는 남기지 않는다
+                    raise
+            except EncryptionCheckError as error:
+                failed.append(
+                    Failure(
+                        employee.sheet_name, f"암호 확인에 실패해 만든 PDF를 지웠습니다: {error}"
+                    )
+                )
             except FileExistsError:
                 failed.append(
                     Failure(
