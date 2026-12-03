@@ -313,6 +313,7 @@ scripts\build_exe.bat
 | 9. 화면 모양 | | |
 
 - 확인한 날짜:
+- 프로그램 버전 (창 오른쪽 위, 예: `v0.1.0`):
 - Windows 버전:
 - Excel 버전 (Excel → 파일 → 계정 → Excel 정보):
 - Python 버전 (`python --version`):
