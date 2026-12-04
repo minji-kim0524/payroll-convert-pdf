@@ -75,9 +75,16 @@ def format_progress(done: int, total: int, sheet_name: str | None) -> str:
     return f"{done + 1}/{total}  {sheet_name} 급여명세서를 만드는 중…"
 
 
+STOPPING_TEXT = "지금 만드는 직원까지 마치고 멈춥니다…"
+
+
 def format_report_summary(report: Report) -> str:
-    """완료 화면 맨 위의 결과 요약."""
+    """완료 화면 맨 위의 결과 요약. 멈춰서 만들지 않은 직원은 실패와 따로 센다."""
+    not_started = sum(1 for failure in report.failed if failure.stopped)
+    failed = len(report.failed) - not_started
     summary = f"{len(report.succeeded)}명의 급여명세서를 만들었습니다."
-    if report.failed:
-        summary += f"  {len(report.failed)}명은 만들지 못했습니다."
+    if failed:
+        summary += f"  {failed}명은 만들지 못했습니다."
+    if not_started:
+        summary += f"  멈춰서 {not_started}명은 만들지 않았습니다."
     return summary

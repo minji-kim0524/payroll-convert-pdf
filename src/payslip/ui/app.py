@@ -132,12 +132,18 @@ class App:
     def is_generating(self) -> bool:
         return self._is_generating
 
+    def request_stop(self) -> None:
+        """만드는 중이면 '멈추기'를 누른 것과 같다. 지금 만드는 직원까지만 만든다."""
+        if self._is_generating and self._progress_frame is not None:
+            self._progress_frame.request_stop()
+
     def request_close(self) -> None:
-        """창 닫기. 만드는 중이면 닫지 않고, 끝날 때까지 기다려 달라고 안내한다."""
+        """창 닫기. 만드는 중이면 닫지 않고, 기다리거나 '멈추기'를 누르라고 안내한다."""
         if self._is_generating:
             messagebox.showinfo(
                 "아직 만드는 중입니다",
-                "급여명세서를 다 만들 때까지 기다려 주세요. 끝나면 창을 닫을 수 있습니다.",
+                "급여명세서를 다 만들 때까지 기다리거나 '멈추기'를 눌러 주세요. "
+                "끝나면 창을 닫을 수 있습니다.",
                 parent=self.root,
             )
             return
@@ -223,7 +229,10 @@ class App:
         preview = self._current_preview()
         self._is_generating = True
         self._last_run = (pay_period, output_dir)
-        self._progress_frame = ProgressFrame(self.root, total=len(employees))
+        stop_requested = threading.Event()  # 생성마다 새로 만들어, 지난번 멈춤이 남지 않게 한다
+        self._progress_frame = ProgressFrame(
+            self.root, total=len(employees), on_stop=stop_requested.set
+        )
         self._show(self._progress_frame, step=2)
 
         def work() -> None:
@@ -237,6 +246,7 @@ class App:
                     output_dir,
                     self._converter_factory,
                     on_progress=lambda *args: self._events.put(("progress", *args)),
+                    should_stop=stop_requested.is_set,
                 )
             except Exception as error:  # 화면이 멈추지 않도록 모든 오류를 화면 스레드로 넘긴다
                 self._events.put(("error", type(error).__name__))

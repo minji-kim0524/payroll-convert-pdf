@@ -46,6 +46,7 @@ class Failure:
 
     sheet_name: str
     reason: str
+    stopped: bool = False  # 담당자가 멈춰서 아예 만들지 않은 직원이면 True
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Report:
     succeeded: tuple[Path, ...]
     failed: tuple[Failure, ...]
     succeeded_sheet_names: tuple[str, ...] = ()
+    stopped: bool = False  # 담당자가 중간에 멈췄으면 True
 
 
 def build_preview(
@@ -98,6 +100,9 @@ def build_preview(
 
 # 진행 알림: (지금까지 끝낸 수, 전체 수, 지금 처리할 시트 이름. 모두 끝나면 None)
 ProgressCallback = Callable[[int, int, str | None], None]
+# 멈춤 확인: True를 돌려주면 다음 직원부터 만들지 않는다.
+StopCheck = Callable[[], bool]
+STOPPED_REASON = "멈춰서 만들지 않았습니다."
 
 
 def generate_payslips(
@@ -107,21 +112,32 @@ def generate_payslips(
     output_dir: Path,
     converter: PdfConverter,
     on_progress: ProgressCallback | None = None,
+    should_stop: StopCheck | None = None,
 ) -> Report:
     """직원마다 시트 → PDF 변환 → 암호화를 하고 결과를 모아 돌려준다.
 
     한 명이 실패해도 나머지는 계속 만든다. 암호화 전 PDF는 임시 폴더에만 두고 바로 지운다.
     만든 PDF는 다시 열어 암호를 확인하고, 확인에 실패하면 그 PDF를 지우고 실패로 올린다.
     on_progress를 주면 직원마다 처리 직전에, 그리고 모두 끝난 뒤에 한 번 더 부른다.
+    should_stop을 주면 직원마다 처리 직전에 묻는다. True면 지금까지 만든 것은 두고,
+    남은 직원은 만들지 않은 채 stopped=True인 실패로 올린다. (만드는 중인 직원은 끝까지 만든다)
     """
     total = len(employees)
     output_dir.mkdir(parents=True, exist_ok=True)
     succeeded: list[Path] = []
     succeeded_sheet_names: list[str] = []
     failed: list[Failure] = []
+    stopped = False
 
     with tempfile.TemporaryDirectory(prefix="payslip-") as temp_dir:
         for index, employee in enumerate(employees):
+            if should_stop is not None and should_stop():
+                stopped = True
+                failed += [
+                    Failure(remaining.sheet_name, STOPPED_REASON, stopped=True)
+                    for remaining in employees[index:]
+                ]
+                break
             if on_progress:
                 on_progress(index, total, employee.sheet_name)
             plain_pdf = Path(temp_dir) / f"{index}.pdf"
@@ -165,9 +181,9 @@ def generate_payslips(
             finally:
                 plain_pdf.unlink(missing_ok=True)
 
-    if on_progress:
+    if on_progress and not stopped:
         on_progress(total, total, None)
-    return Report(tuple(succeeded), tuple(failed), tuple(succeeded_sheet_names))
+    return Report(tuple(succeeded), tuple(failed), tuple(succeeded_sheet_names), stopped)
 
 
 def run_generation(
@@ -177,6 +193,7 @@ def run_generation(
     output_dir: Path,
     converter_factory: Callable[[], PdfConverter],
     on_progress: ProgressCallback | None = None,
+    should_stop: StopCheck | None = None,
 ) -> Report:
     """변환기를 만들어 generate_payslips를 돌리고, 변환기를 닫는다.
 
@@ -188,7 +205,7 @@ def run_generation(
         converter = converter_factory()
         try:
             return generate_payslips(
-                source, employees, pay_period, output_dir, converter, on_progress
+                source, employees, pay_period, output_dir, converter, on_progress, should_stop
             )
         finally:
             converter.close()

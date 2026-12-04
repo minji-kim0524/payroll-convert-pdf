@@ -17,6 +17,9 @@ from payslip.ui.dpi import scaled
 from payslip.ui.messages import format_report_summary
 from payslip.ui.theme import HINT, PRIMARY, STRONG, TITLE
 
+RETRY_TEXT = "실패한 직원만 다시 만들기"
+RESUME_TEXT = "남은 직원 이어서 만들기"
+
 
 class ResultFrame(ttk.Frame):
     """생성 결과를 보여 준다."""
@@ -29,12 +32,20 @@ class ResultFrame(ttk.Frame):
         on_restart: Callable[[], None],
         on_retry_failed: Callable[[], None] | None = None,
     ) -> None:
-        """on_retry_failed를 주고 실패한 직원이 있으면 '실패한 직원만 다시 만들기' 버튼을 둔다."""
+        """on_retry_failed를 주고 실패한 직원이 있으면 '실패한 직원만 다시 만들기' 버튼을 둔다.
+
+        중간에 멈췄으면 같은 버튼을 '남은 직원 이어서 만들기'로 보여 준다.
+        """
         super().__init__(master, padding=(28, 20, 28, 24))
         self._report = report
         self._output_dir = output_dir
 
-        title = "완료했습니다" if not report.failed else "일부 직원은 만들지 못했습니다"
+        if report.stopped:
+            title = "중간에 멈췄습니다"
+        elif report.failed:
+            title = "일부 직원은 만들지 못했습니다"
+        else:
+            title = "완료했습니다"
         ttk.Label(self, text=title, style=TITLE).pack(anchor="w")
         ttk.Label(self, text=format_report_summary(report), style=STRONG).pack(
             anchor="w", pady=(8, 0)
@@ -65,7 +76,8 @@ class ResultFrame(ttk.Frame):
         restart_button = ttk.Button(buttons, text="처음으로", command=on_restart)
         restart_button.pack(side="left")
         if report.failed and on_retry_failed is not None:
-            ttk.Button(buttons, text="실패한 직원만 다시 만들기", command=on_retry_failed).pack(
+            retry_text = RESUME_TEXT if report.stopped else RETRY_TEXT
+            ttk.Button(buttons, text=retry_text, command=on_retry_failed).pack(
                 side="left", padx=(8, 0)
             )
         open_button = ttk.Button(
