@@ -144,3 +144,41 @@ def test_save_archive_without_zip_suffix_reports_saved_zip_path(root, tmp_path, 
 
     assert (tmp_path / "결과.zip").is_file()
     assert str(tmp_path / "결과.zip") in messages[0]
+
+
+def _labels(frame: ResultFrame) -> list[str]:
+    return [w.cget("text") for w in frame.winfo_children() if w.winfo_class() == "TLabel"]
+
+
+def test_result_stopped_shows_title_and_resume_button(root, tmp_path):
+    calls: list[bool] = []
+    report = Report(
+        (Path("a.pdf"),),
+        (Failure("이영희", "멈춰서 만들지 않았습니다.", stopped=True),),
+        stopped=True,
+    )
+
+    frame = ResultFrame(
+        root, report, tmp_path, on_restart=lambda: None, on_retry_failed=lambda: calls.append(True)
+    )
+
+    assert "중간에 멈췄습니다" in _labels(frame)
+    assert RETRY_TEXT not in _button_texts(frame)
+    button = next(
+        widget
+        for widget in frame.winfo_children()[-1].winfo_children()
+        if widget.cget("text") == result_module.RESUME_TEXT
+    )
+    button.invoke()
+    assert calls == [True]
+
+
+def test_result_failures_without_stop_keep_retry_title(root, tmp_path):
+    report = Report((Path("a.pdf"),), (Failure("이영희", "이유"),))
+
+    frame = ResultFrame(
+        root, report, tmp_path, on_restart=lambda: None, on_retry_failed=lambda: None
+    )
+
+    assert "일부 직원은 만들지 못했습니다" in _labels(frame)
+    assert result_module.RESUME_TEXT not in _button_texts(frame)

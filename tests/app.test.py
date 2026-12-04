@@ -4,6 +4,7 @@
 """
 
 import gc
+import threading
 import time
 
 import pytest
@@ -186,3 +187,58 @@ def test_app_retry_failed_preselects_failed_employees_and_keeps_output_dir(root,
         "9월 급여명세서(박민수).pdf",
         "9월 급여명세서(이영희).pdf",
     ]
+
+
+class WaitingConverter(BlankPdfConverter):
+    """첫 직원을 변환하다가 release가 켜질 때까지 기다린다. (멈추기를 누를 틈을 만든다)"""
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def convert(self, workbook_path, sheet_name, output_path):
+        WaitingConverter.started.set()
+        WaitingConverter.release.wait(timeout=5)
+        super().convert(workbook_path, sheet_name, output_path)
+
+
+def test_app_stop_finishes_current_employee_then_resume_makes_the_rest(root, tmp_path):
+    workbook = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
+    )
+    output_dir = tmp_path / "10월 급여명세서"  # 이어서 만들 때 귀속월로 같은 폴더를 다시 만든다
+    WaitingConverter.started.clear()
+    WaitingConverter.release.clear()
+    app = App(root, converter_factory=WaitingConverter)
+
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+    employees = list(app.current_frame.preview.roster_match.matched)
+    app.start_generate(employees, 10, output_dir)
+    wait_until(root, WaitingConverter.started.is_set)
+    app.request_stop()  # 첫 직원을 만드는 중에 멈춘다
+    WaitingConverter.release.set()
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+
+    report = app.current_frame.report
+    assert report.stopped
+    assert not app.is_generating
+    assert len(report.succeeded) == 1  # 만들던 직원은 끝까지 만든다
+    assert all(failure.stopped for failure in report.failed)
+    assert len(report.failed) == len(employees) - 1
+
+    app.retry_failed(report)  # '남은 직원 이어서 만들기'
+    frame = app.current_frame
+    assert isinstance(frame, PreviewFrame)
+    assert sorted(frame.selected_sheet_names) == sorted(f.sheet_name for f in report.failed)
+    frame._start()
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+    assert not app.current_frame.report.stopped
+    assert app.current_frame.report.failed == ()
+    assert len(list(output_dir.iterdir())) == len(employees)
+
+
+def test_app_request_stop_outside_generation_does_nothing(root):
+    app = App(root, converter_factory=BlankPdfConverter)
+
+    app.request_stop()
+
+    assert isinstance(app.current_frame, FileSelectFrame)

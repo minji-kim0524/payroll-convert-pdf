@@ -138,3 +138,30 @@ def test_format_report_summary_with_failures_shows_both_counts():
 
 def test_format_report_summary_all_succeeded_shows_success_only():
     assert format_report_summary(Report((Path("a.pdf"),), ())) == "1명의 급여명세서를 만들었습니다."
+
+
+def test_format_report_summary_stopped_counts_not_started_separately():
+    report = Report(
+        (Path("a.pdf"),),
+        (
+            Failure("박민수", "이유"),
+            Failure("이영희", "멈춰서 만들지 않았습니다.", stopped=True),
+            Failure("최지우", "멈춰서 만들지 않았습니다.", stopped=True),
+        ),
+        stopped=True,
+    )
+
+    assert format_report_summary(report) == (
+        "1명의 급여명세서를 만들었습니다.  1명은 만들지 못했습니다."
+        "  멈춰서 2명은 만들지 않았습니다."
+    )
+
+
+def test_format_report_summary_stopped_without_failures():
+    report = Report(
+        (), (Failure("이영희", "멈춰서 만들지 않았습니다.", stopped=True),), stopped=True
+    )
+
+    assert format_report_summary(report) == (
+        "0명의 급여명세서를 만들었습니다.  멈춰서 1명은 만들지 않았습니다."
+    )

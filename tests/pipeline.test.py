@@ -305,3 +305,99 @@ def test_generate_payslips_phone_suffix_missing_reports_failure(tmp_path):
     assert report.succeeded == ()
     assert "휴대폰번호 뒤 4자리" in report.failed[0].reason
     assert converter.converted == []
+
+
+# ── 멈추기 ───────────────────────────────────────
+
+THREE_EMPLOYEES = [
+    MatchedEmployee("김철수", "0000001"),
+    MatchedEmployee("이영희", "0000002"),
+    MatchedEmployee("박민수", "0000003"),
+]
+
+
+def test_generate_payslips_stop_keeps_made_pdfs_and_lists_the_rest(tmp_path):
+    converter = FakeConverter()
+    progress: list[tuple] = []
+    output_dir = tmp_path / "out"
+
+    report = generate_payslips(
+        tmp_path / "x.xlsx",
+        THREE_EMPLOYEES,
+        10,
+        output_dir,
+        converter,
+        on_progress=lambda *args: progress.append(args),
+        should_stop=lambda: len(converter.converted) >= 1,
+    )
+
+    assert report.stopped
+    assert converter.converted == ["김철수"]  # 멈춘 뒤에는 변환하지 않는다
+    assert [path.name for path in output_dir.iterdir()] == ["10월 급여명세서(김철수).pdf"]
+    assert report.succeeded_sheet_names == ("김철수",)
+    assert [(f.sheet_name, f.reason, f.stopped) for f in report.failed] == [
+        ("이영희", pipeline.STOPPED_REASON, True),
+        ("박민수", pipeline.STOPPED_REASON, True),
+    ]
+    assert (3, 3, None) not in progress  # '모두 처리했습니다'를 알리지 않는다
+
+
+def test_generate_payslips_stop_before_start_makes_nothing(tmp_path):
+    converter = FakeConverter()
+
+    report = generate_payslips(
+        tmp_path / "x.xlsx", EMPLOYEES, 10, tmp_path / "out", converter, should_stop=lambda: True
+    )
+
+    assert report.stopped
+    assert report.succeeded == ()
+    assert converter.converted == []
+    assert [failure.sheet_name for failure in report.failed] == ["김철수", "이영희"]
+
+
+def test_generate_payslips_stop_keeps_real_failures_separate(tmp_path):
+    converter = FakeConverter(fail_on={"김철수"})
+
+    report = generate_payslips(
+        tmp_path / "x.xlsx",
+        THREE_EMPLOYEES,
+        10,
+        tmp_path / "out",
+        converter,
+        should_stop=lambda: len(converter.output_paths) >= 2,
+    )
+
+    assert [(f.sheet_name, f.stopped) for f in report.failed] == [
+        ("김철수", False),
+        ("박민수", True),
+    ]
+    assert report.succeeded_sheet_names == ("이영희",)
+
+
+def test_generate_payslips_without_stop_is_not_stopped(tmp_path):
+    report = generate_payslips(
+        tmp_path / "x.xlsx",
+        EMPLOYEES,
+        10,
+        tmp_path / "out",
+        FakeConverter(),
+        should_stop=lambda: False,
+    )
+
+    assert not report.stopped
+    assert report.failed == ()
+
+
+def test_run_generation_passes_stop_check_and_closes_converter(tmp_path):
+    workbook = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
+    )
+    preview = build_preview(workbook, workbook, roster_sheet="직원명부")
+    converter = FakeConverter()
+
+    report = run_generation(
+        preview, THREE_EMPLOYEES, 10, tmp_path / "out", lambda: converter, should_stop=lambda: True
+    )
+
+    assert report.stopped
+    assert converter.closed
