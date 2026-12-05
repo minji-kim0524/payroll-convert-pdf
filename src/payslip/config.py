@@ -66,3 +66,8 @@ LIBREOFFICE_SETTINGS_PREFIX = "payslip-libreoffice-settings-"
 # 지우지 못하고 남은 설정 폴더는 이 시간(초)이 지나면 다음 실행 때 지운다.
 # 다른 창에서 지금 만들고 있는 폴더를 지우지 않도록 넉넉히 하루로 둔다.
 LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS = 24 * 60 * 60
+
+# 지난번에 고른 위치를 기억해 둘 설정 파일. 사용자 설정 폴더 아래 이 폴더 이름으로 만든다.
+# 폴더·파일 경로와 명부 위치만 넣는다. 암호·주민번호·직원 이름·급여 내용은 넣지 않는다.
+SETTINGS_DIRNAME = "payslip"
+SETTINGS_FILENAME = "settings.json"

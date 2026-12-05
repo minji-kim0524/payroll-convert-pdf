@@ -9,6 +9,7 @@ import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable, Collection
+from dataclasses import replace
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -17,6 +18,13 @@ from payslip.converters import get_converter
 from payslip.converters.base import PdfConverter
 from payslip.core.pipeline import Preview, Report, build_preview, run_generation
 from payslip.core.roster import MatchedEmployee, RosterFormatError
+from payslip.core.settings import (
+    LastSettings,
+    clear_settings,
+    default_settings_path,
+    load_settings,
+    save_settings,
+)
 from payslip.core.workbook import WorkbookOpenError
 from payslip.ui.dpi import enable_dpi_awareness, scaled
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
@@ -48,10 +56,19 @@ class App:
     """화면 전환과 백그라운드 생성 작업을 관리한다."""
 
     def __init__(
-        self, root: tk.Tk, converter_factory: Callable[[], PdfConverter] = get_converter
+        self,
+        root: tk.Tk,
+        converter_factory: Callable[[], PdfConverter] = get_converter,
+        settings_path: Path | None = None,
     ) -> None:
+        """settings_path를 주면 지난번에 고른 위치를 그 파일에서 읽고, 고를 때마다 저장한다.
+
+        주지 않으면 아무것도 기억하지 않는다. (테스트가 실제 사용자 설정을 건드리지 않게)
+        """
         self.root = root
         self._converter_factory = converter_factory
+        self._settings_path = settings_path
+        self._settings = load_settings(settings_path) if settings_path else LastSettings()
         self._events: queue.Queue[tuple] = queue.Queue()
         self._current: ttk.Frame | None = None
         self._progress_frame: ProgressFrame | None = None
@@ -129,6 +146,22 @@ class App:
         return "break"
 
     @property
+    def settings(self) -> LastSettings:
+        """지금 기억하고 있는 위치."""
+        return self._settings
+
+    def _remember(self, **changes: object) -> None:
+        self._settings = replace(self._settings, **changes)  # type: ignore[arg-type]
+        if self._settings_path is not None:
+            save_settings(self._settings_path, self._settings)
+
+    def forget_settings(self) -> None:
+        """'기억 지우기': 기억한 위치를 모두 지운다."""
+        self._settings = LastSettings()
+        if self._settings_path is not None:
+            clear_settings(self._settings_path)
+
+    @property
     def is_generating(self) -> bool:
         return self._is_generating
 
@@ -176,7 +209,15 @@ class App:
 
     # ① 파일 선택
     def show_file_select(self) -> None:
-        self._show(FileSelectFrame(self.root, on_next=self.show_preview), step=0)
+        self._show(
+            FileSelectFrame(
+                self.root,
+                on_next=self.show_preview,
+                last=self._settings,
+                on_forget=self.forget_settings,
+            ),
+            step=0,
+        )
 
     # ② 미리보기
     def show_preview(
@@ -209,6 +250,17 @@ class App:
             )
             return
         self._last_selection = selection
+        # 암호는 넘기지 않는다. 폴더·파일 위치와 명부를 어디서 읽었는지만 기억한다.
+        is_roster_separate = selection.roster_sheet is None
+        self._remember(
+            workbook_dir=selection.workbook_path.parent,
+            is_roster_separate=is_roster_separate,
+            roster_sheet=selection.roster_sheet or self._settings.roster_sheet,
+            roster_path=selection.roster_path if is_roster_separate else self._settings.roster_path,
+        )
+        remembered_base_dir = self._settings.output_base_dir
+        if remembered_base_dir is not None and not remembered_base_dir.is_dir():
+            remembered_base_dir = None
         self._show(
             PreviewFrame(
                 self.root,
@@ -218,6 +270,7 @@ class App:
                 selected_sheets=selected_sheets,
                 pay_period=pay_period,
                 base_dir=base_dir,
+                remembered_base_dir=remembered_base_dir,
             ),
             step=1,
         )
@@ -229,6 +282,7 @@ class App:
         preview = self._current_preview()
         self._is_generating = True
         self._last_run = (pay_period, output_dir)
+        self._remember(output_base_dir=output_dir.parent)
         stop_requested = threading.Event()  # 생성마다 새로 만들어, 지난번 멈춤이 남지 않게 한다
         self._progress_frame = ProgressFrame(
             self.root, total=len(employees), on_stop=stop_requested.set
@@ -355,5 +409,5 @@ def create_root() -> tk.Tk:
 def main() -> None:
     """프로그램 창을 띄운다."""
     root = create_root()
-    App(root)
+    App(root, settings_path=default_settings_path())
     root.mainloop()

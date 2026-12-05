@@ -3,15 +3,18 @@
 파일은 '찾아보기' 버튼으로 고르거나, 탐색기·Finder에서 각 칸으로 끌어다 놓는다.
 끌어다 놓기는 tkinterdnd2(tkdnd)가 필요하다. 불러오지 못한 PC에서는 버튼만 쓴다.
 암호가 걸린 파일을 고르면 파일 암호를 묻는다. 암호는 화면에 '*'로만 보인다.
+지난번에 고른 명부 위치와 폴더를 미리 채워 두고, 담당자가 확인한 뒤 바꾸거나 지울 수 있다.
+(암호는 기억하지 않으므로, 기억한 명부 파일에 암호가 걸려 있으면 '다음'을 누를 때 묻는다)
 """
 
 import tkinter as tk
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import TypeVar
 
+from payslip.core.settings import LastSettings
 from payslip.core.workbook import (
     WorkbookOpenError,
     WorkbookPasswordError,
@@ -36,6 +39,8 @@ NEED_WORKBOOK_HINT = "급여대장을 먼저 골라 주세요."
 NEED_ROSTER_SHEET_HINT = "명부 시트를 골라 주세요."
 NEED_ROSTER_FILE_HINT = "명부 파일을 골라 주세요."
 READY_HINT = "준비되었습니다. 다음 화면에서 직원을 확인합니다."
+REMEMBERED_NOTE = "지난번에 고른 명부와 폴더를 불러왔습니다. 다르면 '찾아보기'로 바꿔 주세요."
+FORGET_BUTTON_TEXT = "기억 지우기"
 
 # tkdnd가 정한 값
 _DND_FILES = "DND_Files"
@@ -64,13 +69,29 @@ DropHandler = Callable[[list[Path]], None]
 class FileSelectFrame(ttk.Frame):
     """급여대장 파일과 명부 위치를 고른다."""
 
-    def __init__(self, master: tk.Misc, on_next: SelectHandler) -> None:
+    def __init__(
+        self,
+        master: tk.Misc,
+        on_next: SelectHandler,
+        last: LastSettings | None = None,
+        on_forget: Callable[[], None] | None = None,
+    ) -> None:
+        """last를 주면 지난번 명부 위치·폴더를 미리 채운다.
+
+        '기억 지우기'를 누르면 on_forget을 부른다.
+        """
         super().__init__(master, padding=(28, 20, 28, 24))
         self._on_next = on_next
+        self._on_forget = on_forget
         self._workbook_path: Path | None = None
         self._roster_path: Path | None = None
         self._workbook_password: str | None = None
         self._roster_password: str | None = None
+        # 기억해 둔 명부 파일은 아직 열어 보지 않았다. '다음'을 누를 때 열고 필요하면 암호를 묻는다.
+        self._is_roster_unchecked = False
+        last = _existing_only(last or LastSettings())
+        self._workbook_dir = last.workbook_dir
+        self._remembered_roster_sheet = last.roster_sheet
 
         self._workbook_text = tk.StringVar(value=NO_FILE_TEXT)
         self._roster_text = tk.StringVar(value=NO_FILE_TEXT)
@@ -88,6 +109,17 @@ class FileSelectFrame(ttk.Frame):
             style=HINT,
             wraplength=scaled(self, 620),
         ).pack(anchor="w", pady=(6, 20))
+
+        self._remembered_row = ttk.Frame(self)
+        ttk.Label(
+            self._remembered_row, text=REMEMBERED_NOTE, style=HINT, wraplength=scaled(self, 500)
+        ).pack(side="left", fill="x", expand=True)
+        self._forget_button = ttk.Button(
+            self._remembered_row, text=FORGET_BUTTON_TEXT, command=self.forget_remembered
+        )
+        self._forget_button.pack(side="right")
+        if not last.is_empty:
+            self._remembered_row.pack(fill="x", pady=(0, 16))
 
         workbook_box = ttk.LabelFrame(self, text=WORKBOOK_TITLE, padding=(16, 12))
         workbook_box.pack(fill="x")
@@ -142,6 +174,34 @@ class FileSelectFrame(ttk.Frame):
         if self.drop_enabled:
             self._workbook_text.set(NO_FILE_DROP_TEXT)
             self._roster_text.set(NO_FILE_DROP_TEXT)
+        if last.is_roster_separate and last.roster_path is not None:
+            self._roster_location.set(ROSTER_SEPARATE)
+            self._roster_path = last.roster_path
+            self._roster_text.set(last.roster_path.name)
+            self._is_roster_unchecked = True
+        self._refresh_roster_widgets()
+
+    # ── 기억한 설정 ──
+    @property
+    def is_showing_remembered(self) -> bool:
+        """'지난번에 고른 … 불러왔습니다' 안내가 보이는지."""
+        return bool(self._remembered_row.winfo_manager())
+
+    def forget_remembered(self) -> None:
+        """'기억 지우기': 기억한 설정을 지우고, 미리 채운 명부 파일도 비운다.
+
+        담당자가 이 화면에서 직접 고른 파일은 그대로 둔다.
+        """
+        if self._on_forget is not None:
+            self._on_forget()
+        self._workbook_dir = None
+        self._remembered_roster_sheet = None
+        if self._is_roster_unchecked:
+            self._is_roster_unchecked = False
+            self._roster_path = None
+            self._roster_text.set(NO_FILE_DROP_TEXT if self.drop_enabled else NO_FILE_TEXT)
+            self._roster_location.set(ROSTER_INSIDE)
+        self._remembered_row.pack_forget()
         self._refresh_roster_widgets()
 
     # ── 키보드 (app이 Enter를 받으면 부른다) ──
@@ -159,14 +219,21 @@ class FileSelectFrame(ttk.Frame):
     # ── 찾아보기 버튼 ──
     def _choose_workbook(self) -> None:
         selected = filedialog.askopenfilename(
-            parent=self, title="급여대장 선택", filetypes=EXCEL_FILE_TYPES
+            parent=self,
+            title="급여대장 선택",
+            filetypes=EXCEL_FILE_TYPES,
+            **_initial_dir(self._workbook_dir),
         )
         if selected:
             self._set_workbook(Path(selected))
 
     def _choose_roster(self) -> None:
+        roster_dir = self._roster_path.parent if self._roster_path else self._workbook_dir
         selected = filedialog.askopenfilename(
-            parent=self, title="주민번호 명부 선택", filetypes=EXCEL_FILE_TYPES
+            parent=self,
+            title="주민번호 명부 선택",
+            filetypes=EXCEL_FILE_TYPES,
+            **_initial_dir(roster_dir),
         )
         if selected:
             self._set_roster(Path(selected))
@@ -204,7 +271,11 @@ class FileSelectFrame(ttk.Frame):
         self._workbook_path = path
         self._workbook_text.set(path.name)
         self._sheet_combobox["values"] = sheet_names
-        self._roster_sheet.set(guess_roster_sheet(sheet_names) or "")
+        # 지난번에 쓴 명부 시트가 이 급여대장에도 있으면 그 시트를, 없으면 이름으로 짐작한다.
+        if self._remembered_roster_sheet in sheet_names:
+            self._roster_sheet.set(self._remembered_roster_sheet)
+        else:
+            self._roster_sheet.set(guess_roster_sheet(sheet_names) or "")
         self._refresh_roster_widgets()
 
     def _set_roster(self, path: Path) -> None:
@@ -213,6 +284,7 @@ class FileSelectFrame(ttk.Frame):
             return
         self._roster_password = opened[1]
         self._roster_path = path
+        self._is_roster_unchecked = False
         self._roster_text.set(path.name)
         self._refresh_roster_widgets()
 
@@ -283,6 +355,8 @@ class FileSelectFrame(ttk.Frame):
                 )
             )
         elif self._roster_path is not None:
+            if self._is_roster_unchecked and not self._check_remembered_roster():
+                return
             self._on_next(
                 FileSelection(
                     self._workbook_path,
@@ -292,6 +366,34 @@ class FileSelectFrame(ttk.Frame):
                     roster_password=self._roster_password,
                 )
             )
+
+    def _check_remembered_roster(self) -> bool:
+        """기억해 둔 명부 파일을 열어 본다. 암호가 걸려 있으면 묻는다. 열지 못하면 False."""
+        if self._roster_path is None:
+            return False
+        opened = self._open_with_password(self._roster_path, load_sheet_names)
+        if opened is None:
+            return False
+        self._roster_password = opened[1]
+        self._is_roster_unchecked = False
+        return True
+
+
+def _existing_only(last: LastSettings) -> LastSettings:
+    """그사이 옮기거나 지운 폴더·파일은 채우지 않는다."""
+    roster_path = last.roster_path if last.roster_path and last.roster_path.is_file() else None
+    workbook_dir = last.workbook_dir if last.workbook_dir and last.workbook_dir.is_dir() else None
+    return replace(
+        last,
+        workbook_dir=workbook_dir,
+        roster_path=roster_path,
+        is_roster_separate=last.is_roster_separate and roster_path is not None,
+    )
+
+
+def _initial_dir(folder: Path | None) -> dict[str, str]:
+    """파일 대화 상자를 열 폴더. 모르면 운영체제 기본 폴더에서 연다."""
+    return {"initialdir": str(folder)} if folder is not None else {}
 
 
 def pick_excel_file(paths: Iterable[Path]) -> Path | None:

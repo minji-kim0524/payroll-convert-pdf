@@ -24,6 +24,7 @@ from payslip.ui.theme import HINT, KICKER, PRIMARY, STRONG, TITLE
 
 RETRY_NOTE = "지난번에 만들지 못한 직원만 골라 두었습니다. 다른 직원도 고를 수 있습니다."
 NO_PROBLEM_TEXT = "없습니다. 모든 직원이 명부와 맞습니다."
+REMEMBERED_BASE_DIR_NOTE = "지난번에 저장한 위치입니다. 다르면 '바꾸기…'를 눌러 주세요."
 
 # 생성 시작에 넘길 값: (만들 직원 목록, 귀속월, 결과 폴더)
 GenerateHandler = Callable[[list[MatchedEmployee], int, Path], None]
@@ -41,22 +42,26 @@ class PreviewFrame(ttk.Frame):
         selected_sheets: Collection[str] | None = None,
         pay_period: int | None = None,
         base_dir: Path | None = None,
+        remembered_base_dir: Path | None = None,
     ) -> None:
         """selected_sheets를 주면 그 시트의 직원만 골라 둔다. 주지 않으면 모두 골라 둔다.
 
         pay_period·base_dir를 주면 파일명에서 추정한 귀속월·급여대장 폴더 대신 그 값을 쓴다.
+        base_dir가 없고 remembered_base_dir(지난번 저장 위치)가 있으면 그 위치를 쓰고 알려 준다.
         """
         super().__init__(master, padding=(28, 20, 28, 24))
         self._preview = preview
         self._on_back = on_back
         self._on_generate = on_generate
         self._employees = list(preview.roster_match.matched)
-        self._base_dir = base_dir or preview.workbook_path.parent
+        self._remembered_base_dir = None if base_dir else remembered_base_dir
+        self._base_dir = base_dir or remembered_base_dir or preview.workbook_path.parent
 
         guessed = pay_period or preview.pay_period
         self._pay_period_text = tk.StringVar(value=str(guessed) if guessed else "")
         self._output_text = tk.StringVar()
         self._selected_text = tk.StringVar()
+        self._base_dir_note = tk.StringVar()
 
         ttk.Label(self, text=preview.workbook_path.name, style=TITLE).pack(anchor="w")
         ttk.Label(self, text=format_preview_summary(preview), style=HINT).pack(
@@ -160,6 +165,9 @@ class PreviewFrame(ttk.Frame):
         ttk.Button(options, text="바꾸기…", command=self._choose_base_dir).grid(
             row=1, column=4, sticky="e", pady=(8, 0)
         )
+        ttk.Label(options, textvariable=self._base_dir_note, style=HINT).grid(
+            row=2, column=1, columnspan=4, sticky="w", padx=(8, 0)
+        )
         options.columnconfigure(3, weight=1)
 
         buttons = ttk.Frame(self)
@@ -226,9 +234,17 @@ class PreviewFrame(ttk.Frame):
             return None
         return self._base_dir / make_output_dirname(pay_period)
 
+    @property
+    def base_dir_note(self) -> str:
+        """저장 위치 아래 안내. 지난번 저장 위치를 그대로 쓰고 있을 때만 보인다."""
+        return self._base_dir_note.get()
+
     def _refresh_output_text(self) -> None:
         output_dir = self._output_dir()
         self._output_text.set(str(output_dir) if output_dir else "귀속월을 먼저 입력해 주세요.")
+        is_remembered = self._remembered_base_dir is not None
+        is_remembered = is_remembered and self._base_dir == self._remembered_base_dir
+        self._base_dir_note.set(REMEMBERED_BASE_DIR_NOTE if is_remembered else "")
 
     def _choose_base_dir(self) -> None:
         selected = filedialog.askdirectory(
