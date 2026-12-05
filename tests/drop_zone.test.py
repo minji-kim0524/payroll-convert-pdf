@@ -18,6 +18,7 @@ from make_fixtures import (
 )
 from tk_helpers import make_hidden_root
 
+from payslip.core.settings import LastSettings
 from payslip.ui import drop_zone
 from payslip.ui.app import create_root
 from payslip.ui.drop_zone import (
@@ -350,3 +351,148 @@ def test_choosing_roster_sheet_enables_next(plain_root, workbook):
 
     assert _next_enabled(frame)
     assert frame.next_hint == drop_zone.READY_HINT
+
+
+# ── 기억한 설정 ──────────────────────────────────
+
+
+@pytest.fixture
+def roster(tmp_path) -> Path:
+    return create_roster_workbook(tmp_path / "주민번호 명부.xlsx", fake_roster_rows())
+
+
+def test_remembered_separate_roster_is_prefilled(plain_root, workbook, roster):
+    received = []
+    last = LastSettings(is_roster_separate=True, roster_path=roster)
+    frame = FileSelectFrame(plain_root, on_next=received.append, last=last)
+    plain_root.update()
+
+    assert frame.is_showing_remembered
+    assert frame._roster_location.get() == ROSTER_SEPARATE
+    assert frame._roster_text.get() == roster.name
+
+    frame.drop_workbook([workbook])
+    frame._go_next()
+
+    assert received[0].roster_path == roster
+    assert received[0].roster_sheet is None
+
+
+def test_remembered_encrypted_roster_asks_password_on_next(
+    plain_root, workbook, tmp_path, monkeypatch
+):
+    plain_roster = create_roster_workbook(tmp_path / "원본 명부.xlsx", fake_roster_rows())
+    roster = encrypt_workbook(plain_roster, tmp_path / "명부.xlsx", password="roster-pass")
+    asked = _answer_passwords(monkeypatch, ["roster-pass"])
+    received = []
+    last = LastSettings(is_roster_separate=True, roster_path=roster)
+    frame = FileSelectFrame(plain_root, on_next=received.append, last=last)
+    frame.drop_workbook([workbook])
+    assert asked == []  # 화면을 열 때는 묻지 않는다
+
+    frame._go_next()
+
+    assert len(asked) == 1
+    assert received[0].roster_password == "roster-pass"
+
+
+def test_remembered_encrypted_roster_cancel_stays(plain_root, workbook, tmp_path, monkeypatch):
+    plain_roster = create_roster_workbook(tmp_path / "원본 명부.xlsx", fake_roster_rows())
+    roster = encrypt_workbook(plain_roster, tmp_path / "명부.xlsx", password="roster-pass")
+    _answer_passwords(monkeypatch, [None])
+    received = []
+    last = LastSettings(is_roster_separate=True, roster_path=roster)
+    frame = FileSelectFrame(plain_root, on_next=received.append, last=last)
+    frame.drop_workbook([workbook])
+
+    frame._go_next()
+
+    assert received == []
+
+
+def test_remembered_roster_that_no_longer_exists_is_not_prefilled(plain_root, tmp_path):
+    last = LastSettings(is_roster_separate=True, roster_path=tmp_path / "옮긴 명부.xlsx")
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None, last=last)
+    plain_root.update()
+
+    assert frame._roster_location.get() == drop_zone.ROSTER_INSIDE
+    assert frame._roster_text.get() == NO_FILE_TEXT
+
+
+def test_remembered_roster_sheet_chosen_when_present(plain_root, workbook):
+    last = LastSettings(roster_sheet="김철수")  # 이름으로 짐작하는 '직원명부' 대신
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None, last=last)
+
+    frame.drop_workbook([workbook])
+
+    assert frame._roster_sheet.get() == "김철수"
+
+
+def test_remembered_roster_sheet_missing_falls_back_to_guess(plain_root, workbook):
+    last = LastSettings(roster_sheet="없는 시트")
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None, last=last)
+
+    frame.drop_workbook([workbook])
+
+    assert frame._roster_sheet.get() == "직원명부"
+
+
+def test_no_remembered_settings_hides_note(plain_root):
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None, last=LastSettings())
+    plain_root.update()
+
+    assert not frame.is_showing_remembered
+
+
+def test_forget_clears_prefilled_roster_and_calls_back(plain_root, roster):
+    forgotten = []
+    last = LastSettings(is_roster_separate=True, roster_path=roster, workbook_dir=roster.parent)
+    frame = FileSelectFrame(
+        plain_root, on_next=lambda *args: None, last=last, on_forget=lambda: forgotten.append(1)
+    )
+
+    frame.forget_remembered()
+    plain_root.update()
+
+    assert forgotten == [1]
+    assert not frame.is_showing_remembered
+    assert frame._roster_location.get() == drop_zone.ROSTER_INSIDE
+    assert frame._roster_text.get() == NO_FILE_TEXT
+    assert frame._workbook_dir is None
+
+
+def test_forget_keeps_roster_chosen_on_this_screen(plain_root, roster, tmp_path):
+    other = create_roster_workbook(tmp_path / "새 명부.xlsx", fake_roster_rows())
+    last = LastSettings(is_roster_separate=True, roster_path=roster)
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None, last=last)
+    frame.drop_roster([other])
+
+    frame.forget_remembered()
+
+    assert frame._roster_text.get() == other.name
+
+
+def test_browse_opens_in_remembered_folder(plain_root, roster, monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        drop_zone.filedialog, "askopenfilename", lambda **kwargs: opened.append(kwargs) or ""
+    )
+    last = LastSettings(workbook_dir=roster.parent)
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None, last=last)
+
+    frame._choose_workbook()
+    frame._choose_roster()
+
+    assert [kwargs["initialdir"] for kwargs in opened] == [str(roster.parent)] * 2
+
+
+def test_browse_without_memory_uses_system_default_folder(plain_root, monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        drop_zone.filedialog, "askopenfilename", lambda **kwargs: opened.append(kwargs) or ""
+    )
+    frame = FileSelectFrame(plain_root, on_next=lambda *args: None)
+
+    frame._choose_workbook()
+
+    assert "initialdir" not in opened[0]

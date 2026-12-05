@@ -171,3 +171,41 @@ def test_clear_all_then_select_all(root):
     frame.select_all()
     assert frame.selected_sheet_names == ["김민지(3)", "이영희"]
     assert frame.selected_text == "2명 중 2명 고름"
+
+
+# ── 지난번 저장 위치 ─────────────────────────────
+
+
+def test_remembered_base_dir_used_and_noted(root, tmp_path):
+    frame = _make_frame(root, [LEE], [], remembered_base_dir=tmp_path)
+
+    assert frame.output_dir == tmp_path / "10월 급여명세서"
+    assert frame.base_dir_note == preview_module.REMEMBERED_BASE_DIR_NOTE
+
+
+def test_retry_base_dir_wins_over_remembered_without_note(root, tmp_path):
+    frame = _make_frame(
+        root, [LEE], [], base_dir=tmp_path / "지난 결과", remembered_base_dir=tmp_path
+    )
+
+    assert frame.output_dir == tmp_path / "지난 결과" / "10월 급여명세서"
+    assert frame.base_dir_note == ""
+
+
+def test_changing_base_dir_hides_remembered_note(root, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        preview_module.filedialog, "askdirectory", lambda **kwargs: str(tmp_path / "새 위치")
+    )
+    frame = _make_frame(root, [LEE], [], remembered_base_dir=tmp_path)
+
+    frame._choose_base_dir()
+
+    assert frame.output_dir == tmp_path / "새 위치" / "10월 급여명세서"
+    assert frame.base_dir_note == ""
+
+
+def test_no_remembered_base_dir_uses_workbook_folder(root):
+    frame = _make_frame(root, [LEE], [])
+
+    assert frame.output_dir == Path("10월 급여명세서")
+    assert frame.base_dir_note == ""

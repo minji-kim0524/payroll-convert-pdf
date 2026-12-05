@@ -11,6 +11,7 @@ import pytest
 from make_fixtures import (
     FAKE_FILE_PASSWORD,
     create_payroll_workbook,
+    create_roster_workbook,
     encrypt_workbook,
     fake_roster_rows,
     write_blank_pdf,
@@ -20,6 +21,7 @@ from tk_helpers import make_hidden_root
 from payslip.converters.base import ConversionError
 from payslip.core.pipeline import Report
 from payslip.core.roster import MatchedEmployee
+from payslip.core.settings import LastSettings, save_settings
 from payslip.ui import app as app_module
 from payslip.ui.app import App
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
@@ -242,3 +244,105 @@ def test_app_request_stop_outside_generation_does_nothing(root):
     app.request_stop()
 
     assert isinstance(app.current_frame, FileSelectFrame)
+
+
+# ── 지난번에 고른 위치 기억 ──────────────────────
+
+
+def test_app_without_settings_path_remembers_nothing_on_disk(root, tmp_path):
+    workbook = create_payroll_workbook(tmp_path / "급여대장.xlsx", roster_rows=fake_roster_rows())
+    app = App(root, converter_factory=BlankPdfConverter)
+
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+
+    assert app.settings.roster_sheet == "직원명부"  # 이번 실행 동안만 기억한다
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["급여대장.xlsx"]
+
+
+def test_app_saves_locations_and_next_run_prefills_them(root, tmp_path):
+    settings_path = tmp_path / "설정" / "settings.json"
+    workbook = encrypt_workbook(
+        create_payroll_workbook(tmp_path / "원본.xlsx", roster_rows=fake_roster_rows()),
+        tmp_path / "2026년 10월 급여대장.xlsx",
+    )
+    output_base = tmp_path / "결과"
+    output_base.mkdir()
+    app = App(root, converter_factory=BlankPdfConverter, settings_path=settings_path)
+
+    app.show_preview(
+        FileSelection(
+            workbook,
+            workbook,
+            "직원명부",
+            workbook_password=FAKE_FILE_PASSWORD,
+            roster_password=FAKE_FILE_PASSWORD,
+        )
+    )
+    app.start_generate([MatchedEmployee("김철수", "0000001")], 10, output_base / "10월 급여명세서")
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+
+    saved = settings_path.read_text(encoding="utf-8")
+    assert FAKE_FILE_PASSWORD not in saved
+    assert "0000001" not in saved
+    assert "김철수" not in saved
+
+    again = App(root, converter_factory=BlankPdfConverter, settings_path=settings_path)
+    assert again.settings.workbook_dir == tmp_path
+    assert again.settings.roster_sheet == "직원명부"
+    assert not again.settings.is_roster_separate
+    assert again.settings.output_base_dir == output_base
+    assert again.current_frame.is_showing_remembered
+
+    again.show_preview(
+        FileSelection(
+            workbook,
+            workbook,
+            "직원명부",
+            workbook_password=FAKE_FILE_PASSWORD,
+            roster_password=FAKE_FILE_PASSWORD,
+        )
+    )
+    assert again.current_frame.output_dir == output_base / "10월 급여명세서"
+
+
+def test_app_separate_roster_remembered_and_inside_sheet_kept(root, tmp_path):
+    settings_path = tmp_path / "settings.json"
+    workbook = create_payroll_workbook(tmp_path / "급여대장.xlsx", roster_rows=fake_roster_rows())
+    roster = tmp_path / "명부.xlsx"
+    create_roster_workbook(roster, fake_roster_rows())
+    app = App(root, converter_factory=BlankPdfConverter, settings_path=settings_path)
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+
+    app.show_file_select()
+    app.show_preview(FileSelection(workbook, roster, None))
+
+    assert app.settings.is_roster_separate
+    assert app.settings.roster_path == roster
+    assert app.settings.roster_sheet == "직원명부"  # 다시 급여대장 안 명부로 돌아갈 때 쓴다
+
+
+def test_app_forget_settings_deletes_file(root, tmp_path):
+    settings_path = tmp_path / "settings.json"
+    workbook = create_payroll_workbook(tmp_path / "급여대장.xlsx", roster_rows=fake_roster_rows())
+    app = App(root, converter_factory=BlankPdfConverter, settings_path=settings_path)
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+    app.show_file_select()
+
+    app.current_frame.forget_remembered()
+
+    assert app.settings.is_empty
+    assert not settings_path.exists()
+
+
+def test_app_remembered_output_dir_that_vanished_falls_back_to_workbook_folder(root, tmp_path):
+    settings_path = tmp_path / "settings.json"
+    save_settings(settings_path, LastSettings(output_base_dir=tmp_path / "지운 폴더"))
+    workbook = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
+    )
+    app = App(root, converter_factory=BlankPdfConverter, settings_path=settings_path)
+
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+
+    assert app.current_frame.output_dir == tmp_path / "10월 급여명세서"
+    assert app.current_frame.base_dir_note == ""
