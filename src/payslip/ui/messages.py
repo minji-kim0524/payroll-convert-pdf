@@ -3,6 +3,9 @@
 주민번호·비밀번호는 어떤 문구에도 넣지 않는다.
 """
 
+import math
+from collections.abc import Sequence
+
 from payslip.core.naming import make_employee_label
 from payslip.core.pipeline import Preview, Report
 from payslip.core.roster import MatchedEmployee
@@ -73,6 +76,35 @@ def format_progress(done: int, total: int, sheet_name: str | None) -> str:
     if sheet_name is None:
         return f"{total}명 모두 처리했습니다."
     return f"{done + 1}/{total}  {sheet_name} 급여명세서를 만드는 중…"
+
+
+def estimate_seconds_left(marks: Sequence[float], total: int) -> float | None:
+    """남은 시간(초)을 어림한다. 아직 어림할 수 없거나 다 끝났으면 None.
+
+    marks[0]은 첫 직원을 시작한 때, marks[i]는 i번째 직원을 끝낸 때다. (단조 시계, 초)
+    첫 직원에는 Excel·LibreOffice를 띄우는 시간이 섞이므로, 두 명 이상 끝나면 빼고 잰다.
+    """
+    done = len(marks) - 1
+    if done < 1 or done >= total:
+        return None
+    if done == 1:
+        per_employee = marks[1] - marks[0]
+    else:
+        per_employee = (marks[-1] - marks[1]) / (done - 1)
+    return max(per_employee, 0.0) * (total - done)
+
+
+def format_time_left(seconds: float) -> str:
+    """진행 화면의 남은 시간 문구. 분 단위로 올려 말한다."""
+    if seconds < 60:
+        return "1분 안에 끝납니다."
+    minutes = math.ceil(seconds / 60)
+    if minutes < 60:
+        return f"약 {minutes}분 남았습니다."
+    hours, minutes = divmod(minutes, 60)
+    if minutes == 0:
+        return f"약 {hours}시간 남았습니다."
+    return f"약 {hours}시간 {minutes}분 남았습니다."
 
 
 STOPPING_TEXT = "지금 만드는 직원까지 마치고 멈춥니다…"
