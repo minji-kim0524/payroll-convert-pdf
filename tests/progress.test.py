@@ -59,3 +59,44 @@ def test_progress_has_no_initial_focus_so_enter_does_not_stop(root):
 
     assert getattr(frame, "initial_focus", None) is None
     assert not hasattr(frame, "default_action")
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_progress_shows_time_left_after_first_employee(root):
+    clock = FakeClock()
+    frame = ProgressFrame(root, total=4, clock=clock)
+
+    frame.update_progress(0, 4, "김철수")
+    assert frame.time_left_text == ""  # 한 명도 끝나지 않아 아직 모른다
+
+    clock.now = 30.0
+    frame.update_progress(1, 4, "이영희")
+    assert frame.time_left_text == "약 2분 남았습니다."  # 30초 × 3명
+
+    clock.now = 35.0
+    frame.update_progress(2, 4, "박민수")
+    assert frame.time_left_text == "1분 안에 끝납니다."  # 첫 직원을 빼고 5초 × 2명
+
+    frame.update_progress(4, 4, None)
+    assert frame.time_left_text == ""
+
+
+def test_progress_stop_hides_time_left(root):
+    clock = FakeClock()
+    frame = ProgressFrame(root, total=4, on_stop=lambda: None, clock=clock)
+    frame.update_progress(0, 4, "김철수")
+    clock.now = 300.0
+    frame.update_progress(1, 4, "이영희")
+    assert frame.time_left_text != ""
+
+    frame.request_stop()
+    frame.update_progress(2, 4, "박민수")
+
+    assert frame.time_left_text == ""

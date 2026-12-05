@@ -2,16 +2,20 @@
 
 from pathlib import Path
 
+import pytest
+
 from payslip.core.pipeline import Failure, Preview, Report
 from payslip.core.roster import MatchedEmployee, RosterMatch
 from payslip.core.workbook import SheetSelection
 from payslip.ui.messages import (
+    estimate_seconds_left,
     format_employee_line,
     format_phone_prompt,
     format_preview_summary,
     format_problem_lines,
     format_progress,
     format_report_summary,
+    format_time_left,
 )
 
 
@@ -165,3 +169,42 @@ def test_format_report_summary_stopped_without_failures():
     assert format_report_summary(report) == (
         "0명의 급여명세서를 만들었습니다.  멈춰서 1명은 만들지 않았습니다."
     )
+
+
+# ── 남은 시간 ─────────────────────────────────────
+
+
+def test_estimate_seconds_left_needs_one_finished_employee():
+    assert estimate_seconds_left([], 5) is None
+    assert estimate_seconds_left([0.0], 5) is None
+
+
+def test_estimate_seconds_left_after_first_uses_its_time():
+    assert estimate_seconds_left([0.0, 10.0], 5) == 40.0
+
+
+def test_estimate_seconds_left_skips_first_employee_startup_time():
+    # 첫 직원은 Excel을 띄우느라 30초, 그 뒤로는 한 명에 4초
+    assert estimate_seconds_left([0.0, 30.0, 34.0, 38.0], 10) == 4.0 * 7
+
+
+def test_estimate_seconds_left_finished_is_none():
+    assert estimate_seconds_left([0.0, 1.0, 2.0], 2) is None
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [
+        (0, "1분 안에 끝납니다."),
+        (59.9, "1분 안에 끝납니다."),
+        (60, "약 1분 남았습니다."),
+        (61, "약 2분 남았습니다."),
+        (3540, "약 59분 남았습니다."),
+        (3599, "약 1시간 남았습니다."),
+        (3600, "약 1시간 남았습니다."),
+        (3601, "약 1시간 1분 남았습니다."),
+        (2 * 3600 + 30 * 60, "약 2시간 30분 남았습니다."),
+    ],
+)
+def test_format_time_left_rounds_up_to_minutes(seconds, text):
+    assert format_time_left(seconds) == text
