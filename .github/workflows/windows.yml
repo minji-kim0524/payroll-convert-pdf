@@ -19,6 +19,9 @@ concurrency:
 env:
   PYTHONUTF8: "1"                # 한글 출력이 깨지지 않게 한다
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # CI에서 설치할 LibreOffice 버전. 올리면 캐시도 새로 만든다.
+  # https://download.documentfoundation.org/libreoffice/stable/ 에서 Windows MSI가 있는 버전을 고른다.
+  LIBREOFFICE_VERSION: "26.8.3"
 
 jobs:
   test:
@@ -69,17 +72,22 @@ jobs:
         with:
           python-version: "3.11"
 
-      # 설치 파일을 내려받다 멈추는 일이 있어(30분 동안 멈춘 적이 있다) 10분이 지나면 한 번 더 시도한다.
-      - name: LibreOffice 설치
-        id: install-libreoffice
-        continue-on-error: true
-        timeout-minutes: 10
-        run: choco install libreoffice-fresh --no-progress -y
+      # choco는 미러에서 설치 파일을 받다가 10분 넘게 멈추는 일이 있어 직접 받는다.
+      # 받은 MSI는 캐시에 남겨 다음 실행부터 내려받지 않는다.
+      - name: LibreOffice 설치 파일 캐시
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}\libreoffice-msi
+          key: libreoffice-msi-${{ env.LIBREOFFICE_VERSION }}
 
-      - name: LibreOffice 설치 (다시 시도)
-        if: steps.install-libreoffice.outcome == 'failure'
-        timeout-minutes: 10
-        run: choco install libreoffice-fresh --no-progress -y --force
+      # 느린 미러는 1분 만에 끊고 다른 미러로 다시 받는다. 자세한 내용은 스크립트 첫머리에 있다.
+      - name: LibreOffice 설치
+        timeout-minutes: 25
+        shell: pwsh
+        run: >
+          scripts\install_libreoffice.ps1
+          -Version $env:LIBREOFFICE_VERSION
+          -Directory "$env:RUNNER_TEMP\libreoffice-msi"
 
       - name: 패키지 설치
         run: python -m pip install -e ".[dev]"
