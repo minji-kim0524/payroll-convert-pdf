@@ -1,5 +1,5 @@
-"""④ 완료 화면: 결과 요약, 실패 건 목록, 실패한 직원만 다시 만들기, 압축 파일로 저장,
-결과 폴더 열기 버튼.
+"""④ 완료 화면: 결과 요약, 만든 PDF 목록(두 번 누르면 열림), 실패 건 목록,
+실패한 직원만 다시 만들기, 압축 파일로 저장, 결과 폴더 열기 버튼.
 """
 
 import os
@@ -19,6 +19,12 @@ from payslip.ui.theme import HINT, PRIMARY, STRONG, TITLE
 
 RETRY_TEXT = "실패한 직원만 다시 만들기"
 RESUME_TEXT = "남은 직원 이어서 만들기"
+OPEN_PDF_HINT = "파일을 두 번 누르거나 고른 뒤 Enter를 누르면 PDF가 열립니다."
+ENTER_KEYS = ("<Return>", "<KP_Enter>")
+
+# 표 높이(줄 수). 만든 PDF와 실패 목록이 함께 있으면 둘 다 보이도록 줄인다.
+TABLE_ROWS = 8
+SHARED_TABLE_ROWS = 4
 
 
 class ResultFrame(ttk.Frame):
@@ -54,13 +60,33 @@ class ResultFrame(ttk.Frame):
             self, text=f"저장 위치  {output_dir}", style=HINT, wraplength=scaled(self, 600)
         ).pack(anchor="w", pady=(4, 18))
 
+        table_rows = SHARED_TABLE_ROWS if report.succeeded and report.failed else TABLE_ROWS
+        self._pdf_table: ttk.Treeview | None = None
+        if report.succeeded:
+            pdf_box = ttk.LabelFrame(
+                self, text=f"만든 PDF {len(report.succeeded)}개", padding=(12, 8)
+            )
+            pdf_box.pack(fill="both", expand=True, pady=(0, 12) if report.failed else 0)
+            pdf_table = ttk.Treeview(
+                pdf_box, columns=("file",), show="headings", height=table_rows, selectmode="browse"
+            )
+            pdf_table.heading("file", text="파일 이름")
+            for index, pdf in enumerate(report.succeeded):
+                pdf_table.insert("", "end", iid=str(index), values=(pdf.name,))
+            pdf_table.bind("<Double-1>", self._open_clicked_pdf)
+            for sequence in ENTER_KEYS:
+                pdf_table.bind(sequence, self._open_selected_pdf_on_key)
+            ttk.Label(pdf_box, text=OPEN_PDF_HINT, style=HINT).pack(side="bottom", anchor="w")
+            pdf_table.pack(fill="both", expand=True, pady=(0, 4))
+            self._pdf_table = pdf_table
+
         if report.failed:
             failure_box = ttk.LabelFrame(
                 self, text=f"만들지 못한 직원 {len(report.failed)}명", padding=(12, 8)
             )
             failure_box.pack(fill="both", expand=True)
             table = ttk.Treeview(
-                failure_box, columns=("sheet", "reason"), show="headings", height=8
+                failure_box, columns=("sheet", "reason"), show="headings", height=table_rows
             )
             table.heading("sheet", text="시트(직원)")
             table.heading("reason", text="이유")
@@ -137,6 +163,49 @@ class ResultFrame(ttk.Frame):
             parent=self,
         )
 
+    @property
+    def pdf_table(self) -> ttk.Treeview | None:
+        """만든 PDF 목록. 만든 PDF가 없으면 None."""
+        return self._pdf_table
+
+    def open_selected_pdf(self) -> None:
+        """목록에서 고른 PDF를 PDF 보기 프로그램으로 연다. 고른 것이 없으면 아무것도 하지 않는다."""
+        if self._pdf_table is None:
+            return
+        selection = self._pdf_table.selection()
+        if not selection:
+            return
+        pdf = self._report.succeeded[int(selection[0])]
+        if not pdf.is_file():
+            messagebox.showerror(
+                "PDF를 찾지 못했습니다",
+                f"옮기거나 지웠는지 확인해 주세요: {pdf}",
+                parent=self,
+            )
+            return
+        try:
+            open_file(pdf)
+        except (OSError, subprocess.CalledProcessError):
+            messagebox.showerror("PDF를 열 수 없습니다", f"직접 열어 주세요: {pdf}", parent=self)
+
+    def _open_clicked_pdf(self, event: tk.Event) -> str | None:
+        """두 번 누른 줄을 고르고 연다. 제목 줄이나 빈 곳을 누르면 무시한다."""
+        assert self._pdf_table is not None
+        row = self._pdf_table.identify_row(event.y)
+        if not row:
+            return None
+        self._pdf_table.selection_set(row)
+        self.open_selected_pdf()
+        return "break"
+
+    def _open_selected_pdf_on_key(self, _event: tk.Event) -> str:
+        """목록에서 Enter: 고른 PDF가 있으면 그것을, 없으면 창 전체의 Enter처럼 결과 폴더를 연다."""
+        if self._pdf_table is not None and self._pdf_table.selection():
+            self.open_selected_pdf()
+        else:
+            self.default_action()
+        return "break"
+
     def _open_output_dir(self) -> None:
         try:
             open_folder(self._output_dir)
@@ -148,6 +217,15 @@ class ResultFrame(ttk.Frame):
 
 def open_folder(path: Path) -> None:
     """운영체제의 파일 탐색기로 폴더를 연다."""
+    _open_with_system(path)
+
+
+def open_file(path: Path) -> None:
+    """운영체제에 정해진 프로그램(PDF 보기 프로그램 등)으로 파일을 연다."""
+    _open_with_system(path)
+
+
+def _open_with_system(path: Path) -> None:
     if sys.platform == "win32":
         os.startfile(path)
     elif sys.platform == "darwin":
