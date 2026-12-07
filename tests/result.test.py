@@ -182,3 +182,90 @@ def test_result_failures_without_stop_keep_retry_title(root, tmp_path):
 
     assert "일부 직원은 만들지 못했습니다" in _labels(frame)
     assert result_module.RESUME_TEXT not in _button_texts(frame)
+
+
+def _report_with_pdfs(output_dir: Path) -> Report:
+    output_dir.mkdir(exist_ok=True)
+    first = write_blank_pdf(output_dir / "10월 급여명세서(김철수).pdf")
+    second = write_blank_pdf(output_dir / "10월 급여명세서(박영수).pdf")
+    return Report((first, second), (), ("김철수", "박영수"))
+
+
+def test_result_lists_made_pdfs_by_file_name(root, tmp_path):
+    report = _report_with_pdfs(tmp_path / "out")
+
+    frame = ResultFrame(root, report, tmp_path / "out", on_restart=lambda: None)
+
+    table = frame.pdf_table
+    assert [table.item(row, "values")[0] for row in table.get_children()] == [
+        "10월 급여명세서(김철수).pdf",
+        "10월 급여명세서(박영수).pdf",
+    ]
+
+
+def test_result_without_pdfs_has_no_pdf_list(root, tmp_path):
+    frame = ResultFrame(
+        root, Report((), (Failure("이영희", "이유"),)), tmp_path, on_restart=lambda: None
+    )
+
+    assert frame.pdf_table is None
+
+
+def test_open_selected_pdf_opens_that_file(root, tmp_path, monkeypatch):
+    report = _report_with_pdfs(tmp_path / "out")
+    opened: list[Path] = []
+    monkeypatch.setattr(result_module, "open_file", opened.append)
+    frame = ResultFrame(root, report, tmp_path / "out", on_restart=lambda: None)
+
+    frame.pdf_table.selection_set("1")
+    frame.open_selected_pdf()
+
+    assert opened == [report.succeeded[1]]
+
+
+def test_open_selected_pdf_without_selection_does_nothing(root, tmp_path, monkeypatch):
+    report = _report_with_pdfs(tmp_path / "out")
+    opened: list[Path] = []
+    monkeypatch.setattr(result_module, "open_file", opened.append)
+    frame = ResultFrame(root, report, tmp_path / "out", on_restart=lambda: None)
+
+    frame.open_selected_pdf()
+
+    assert opened == []
+
+
+def test_open_selected_pdf_missing_file_shows_message(root, tmp_path, monkeypatch):
+    report = _report_with_pdfs(tmp_path / "out")
+    report.succeeded[0].unlink()
+    opened: list[Path] = []
+    errors: list[str] = []
+    monkeypatch.setattr(result_module, "open_file", opened.append)
+    monkeypatch.setattr(
+        result_module.messagebox, "showerror", lambda title, *args, **kwargs: errors.append(title)
+    )
+    frame = ResultFrame(root, report, tmp_path / "out", on_restart=lambda: None)
+
+    frame.pdf_table.selection_set("0")
+    frame.open_selected_pdf()
+
+    assert opened == []
+    assert errors == ["PDF를 찾지 못했습니다"]
+
+
+def test_open_selected_pdf_failure_shows_message(root, tmp_path, monkeypatch):
+    report = _report_with_pdfs(tmp_path / "out")
+    errors: list[str] = []
+
+    def fail(path: Path) -> None:
+        raise OSError("연결된 프로그램 없음")
+
+    monkeypatch.setattr(result_module, "open_file", fail)
+    monkeypatch.setattr(
+        result_module.messagebox, "showerror", lambda title, *args, **kwargs: errors.append(title)
+    )
+    frame = ResultFrame(root, report, tmp_path / "out", on_restart=lambda: None)
+
+    frame.pdf_table.selection_set("0")
+    frame.open_selected_pdf()
+
+    assert errors == ["PDF를 열 수 없습니다"]

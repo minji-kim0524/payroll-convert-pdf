@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from make_fixtures import create_payroll_workbook, fake_roster_rows
+from make_fixtures import create_payroll_workbook, fake_roster_rows, write_blank_pdf
 from tk_helpers import make_hidden_root
 
 from payslip.core.pipeline import Failure, Preview, Report
@@ -229,3 +229,39 @@ def _fake_preview():
         roster_match=RosterMatch((employee,), (), (), ()),
         pay_period=10,
     )
+
+
+def test_enter_on_pdf_list_opens_selected_pdf_not_folder(root, tmp_path, monkeypatch):
+    pdf = write_blank_pdf(tmp_path / "10월 급여명세서(김철수).pdf")
+    opened_files, opened_folders = [], []
+    monkeypatch.setattr(result_module, "open_file", opened_files.append)
+    monkeypatch.setattr(result_module, "open_folder", opened_folders.append)
+    frame = ResultFrame(root, Report((pdf,), (), ("김철수",)), tmp_path, on_restart=lambda: None)
+    root.deiconify()
+    frame.pack()
+    frame.pdf_table.selection_set("0")
+    frame.pdf_table.focus_force()
+    root.update()
+
+    frame.pdf_table.event_generate("<Return>")
+    root.update()
+
+    assert opened_files == [pdf]
+    assert opened_folders == []
+
+
+def test_enter_on_pdf_list_without_selection_opens_folder(root, tmp_path, monkeypatch):
+    pdf = write_blank_pdf(tmp_path / "10월 급여명세서(김철수).pdf")
+    opened_folders = []
+    monkeypatch.setattr(result_module, "open_file", lambda path: None)
+    monkeypatch.setattr(result_module, "open_folder", opened_folders.append)
+    frame = ResultFrame(root, Report((pdf,), (), ("김철수",)), tmp_path, on_restart=lambda: None)
+    root.deiconify()
+    frame.pack()
+    frame.pdf_table.focus_force()
+    root.update()
+
+    frame.pdf_table.event_generate("<Return>")
+    root.update()
+
+    assert opened_folders == [tmp_path]
