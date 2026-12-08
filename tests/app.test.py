@@ -19,6 +19,7 @@ from make_fixtures import (
 from tk_helpers import make_hidden_root
 
 from payslip.converters.base import ConversionError
+from payslip.core import diagnostics
 from payslip.core.pipeline import Report
 from payslip.core.roster import MatchedEmployee
 from payslip.core.settings import LastSettings, save_settings
@@ -361,3 +362,26 @@ def test_set_window_icon_failure_keeps_program_running(root, monkeypatch):
     monkeypatch.setattr(root, "iconphoto", fail)
 
     assert app_module._set_window_icon(root) == []
+
+
+def test_unexpected_ui_error_is_logged_and_offers_log(root, tmp_path, monkeypatch):
+    log = diagnostics.DiagnosticLog()
+    previous = diagnostics.current_log()
+    diagnostics._set_current(log)
+    offered: list[str] = []
+    monkeypatch.setattr(
+        app_module, "show_error_and_offer_log", lambda parent, title, message: offered.append(title)
+    )
+    app = App(root, settings_path=tmp_path / "settings.json")
+    try:
+        raise KeyError("김철수")
+    except KeyError as error:
+        try:
+            app.report_unexpected_error(KeyError, error, error.__traceback__)
+        finally:
+            diagnostics._set_current(previous)
+
+    assert offered == ["문제가 생겼습니다"]
+    assert "화면 처리 중 오류: KeyError" in log.text()
+    assert "김철수" not in log.text()
+    assert "화면: 파일 선택" in log.text()

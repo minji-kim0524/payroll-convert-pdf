@@ -35,6 +35,16 @@ def _button_texts(frame: ResultFrame) -> list[str]:
     return texts
 
 
+def _find_button(frame: ResultFrame, text: str):
+    stack = list(frame.winfo_children())
+    while stack:
+        widget = stack.pop()
+        stack.extend(widget.winfo_children())
+        if widget.winfo_class() == "TButton" and widget.cget("text") == text:
+            return widget
+    raise AssertionError(f"'{text}' 버튼이 없습니다.")
+
+
 def test_result_with_failures_shows_retry_button_and_calls_it(root, tmp_path):
     calls: list[bool] = []
     report = Report((Path("a.pdf"),), (Failure("이영희", "이유"),))
@@ -42,11 +52,7 @@ def test_result_with_failures_shows_retry_button_and_calls_it(root, tmp_path):
     frame = ResultFrame(
         root, report, tmp_path, on_restart=lambda: None, on_retry_failed=lambda: calls.append(True)
     )
-    button = next(
-        widget
-        for widget in frame.winfo_children()[-1].winfo_children()
-        if widget.cget("text") == RETRY_TEXT
-    )
+    button = _find_button(frame, RETRY_TEXT)
     button.invoke()
 
     assert calls == [True]
@@ -164,11 +170,7 @@ def test_result_stopped_shows_title_and_resume_button(root, tmp_path):
 
     assert "중간에 멈췄습니다" in _labels(frame)
     assert RETRY_TEXT not in _button_texts(frame)
-    button = next(
-        widget
-        for widget in frame.winfo_children()[-1].winfo_children()
-        if widget.cget("text") == result_module.RESUME_TEXT
-    )
+    button = _find_button(frame, result_module.RESUME_TEXT)
     button.invoke()
     assert calls == [True]
 
@@ -269,3 +271,18 @@ def test_open_selected_pdf_failure_shows_message(root, tmp_path, monkeypatch):
     frame.open_selected_pdf()
 
     assert errors == ["PDF를 열 수 없습니다"]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [Report((Path("a.pdf"),), ()), Report((), (Failure("이영희", "이유"),))],
+    ids=["모두 성공", "모두 실패"],
+)
+def test_result_always_has_save_log_button(root, tmp_path, monkeypatch, report):
+    saved: list[object] = []
+    monkeypatch.setattr(result_module, "save_log", saved.append)
+    frame = ResultFrame(root, report, tmp_path, on_restart=lambda: None)
+
+    _find_button(frame, "문제 기록 저장…").invoke()
+
+    assert saved == [frame]
