@@ -28,6 +28,7 @@ from payslip.core.settings import (
 from payslip.core.workbook import WorkbookOpenError
 from payslip.ui.dpi import enable_dpi_awareness, scaled
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
+from payslip.ui.icon import WINDOW_ICON_SIZES, icon_png
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.progress import ProgressFrame
 from payslip.ui.result import ResultFrame
@@ -78,6 +79,7 @@ class App:
         self._last_run: tuple[int, Path] | None = None
 
         root.title(WINDOW_TITLE)
+        self._window_icons = _set_window_icon(root)
         # 만드는 중에 창을 닫으면 화면 없는 Excel과 암호를 푼 임시 파일이 남을 수 있어 막는다.
         root.protocol("WM_DELETE_WINDOW", self.request_close)
         if sys.platform == "darwin":
@@ -411,3 +413,16 @@ def main() -> None:
     root = create_root()
     App(root, settings_path=default_settings_path())
     root.mainloop()
+
+
+def _set_window_icon(root: tk.Tk) -> list[tk.PhotoImage]:
+    """창 제목 줄·작업 표시줄의 아이콘을 프로그램 아이콘으로 바꾼다.
+
+    돌려준 그림을 어딘가에 들고 있어야 Tk가 지우지 않는다. 그리지 못해도 프로그램은 그대로 켠다.
+    """
+    try:
+        icons = [tk.PhotoImage(master=root, data=icon_png(size)) for size in WINDOW_ICON_SIZES]
+        root.iconphoto(True, *icons)
+    except tk.TclError:
+        return []
+    return icons

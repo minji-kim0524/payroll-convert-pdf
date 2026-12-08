@@ -16,24 +16,32 @@ if not exist "%PYTHON%" (
     goto :fail
 )
 
-echo [1/3] 필요한 패키지를 설치합니다...
+echo [1/4] 필요한 패키지를 설치합니다...
 "%PYTHON%" -m pip install --quiet -e ".[dev,build]"
 if errorlevel 1 goto :fail
 
-echo [2/3] 테스트를 실행합니다...
+echo [2/4] 테스트를 실행합니다...
 "%PYTHON%" -m pytest -q
 if errorlevel 1 (
     echo [오류] 테스트가 실패해서 실행 파일을 만들지 않았습니다.
     goto :fail
 )
 
-echo [3/3] 실행 파일을 만듭니다... (몇 분 걸릴 수 있습니다)
+echo [3/4] 아이콘과 버전 정보를 만듭니다...
+rem 버전은 src\payslip\__init__.py의 __version__에서 읽는다. 만든 파일은 build 폴더에 둔다.
+"%PYTHON%" scripts\make_build_assets.py build
+if errorlevel 1 goto :fail
+
+echo [4/4] 실행 파일을 만듭니다... (몇 분 걸릴 수 있습니다)
 rem --onefile  : 실행 파일 하나로 묶는다
 rem --windowed : 검은 명령 창 없이 프로그램 창만 띄운다
 rem --specpath : 빌드 설정 파일(.spec)을 build 폴더에 둔다
+rem --icon / --version-file : 탐색기에 보이는 아이콘과 파일 속성(버전). 경로는 전체 경로로 준다
 rem 끌어다 놓기에 필요한 tkdnd 파일은 tkinterdnd2에 들어 있는 PyInstaller hook이 함께 묶는다.
 "%PYTHON%" -m PyInstaller --noconfirm --clean --onefile --windowed ^
     --name PayslipPDF ^
+    --icon "%CD%\build\PayslipPDF.ico" ^
+    --version-file "%CD%\build\version_info.txt" ^
     --paths "%CD%\src" ^
     --distpath dist --workpath build --specpath build ^
     src\payslip\__main__.py

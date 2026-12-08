@@ -123,6 +123,20 @@ jobs:
         shell: cmd
         run: scripts\build_exe.bat
 
+      # 탐색기 파일 속성에 보일 버전이 __version__과 같은지 확인한다.
+      - name: 실행 파일 버전 정보 확인
+        shell: pwsh
+        run: |
+          $expected = .venv\Scripts\python.exe -c "import payslip; print(payslip.__version__)"
+          $info = (Get-Item dist\PayslipPDF.exe).VersionInfo
+          Write-Output "제품 버전: $($info.ProductVersion) / 설명: $($info.FileDescription)"
+          if ($info.ProductVersion -ne $expected) {
+            throw "실행 파일 버전($($info.ProductVersion))이 __version__($expected)과 다릅니다."
+          }
+          if ($info.FileDescription -ne "급여명세서 PDF 만들기") {
+            throw "파일 설명이 다릅니다: $($info.FileDescription)"
+          }
+
       # 실행 파일이 켜져서 프로그램 창이 뜨는지 확인한다.
       # 모듈이 빠져 켜지다 실패하면 창 제목이 다르거나 프로세스가 끝난다.
       - name: 실행 파일이 켜지는지 확인
