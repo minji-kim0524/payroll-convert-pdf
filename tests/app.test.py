@@ -346,3 +346,18 @@ def test_app_remembered_output_dir_that_vanished_falls_back_to_workbook_folder(r
 
     assert app.current_frame.output_dir == tmp_path / "10월 급여명세서"
     assert app.current_frame.base_dir_note == ""
+
+
+def test_set_window_icon_keeps_program_icons(root):
+    icons = app_module._set_window_icon(root)
+
+    assert [(icon.width(), icon.height()) for icon in icons] == [(32, 32), (64, 64)]
+
+
+def test_set_window_icon_failure_keeps_program_running(root, monkeypatch):
+    def fail(*args):
+        raise app_module.tk.TclError("아이콘을 지원하지 않음")
+
+    monkeypatch.setattr(root, "iconphoto", fail)
+
+    assert app_module._set_window_icon(root) == []
