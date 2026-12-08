@@ -16,6 +16,7 @@ from tkinter import messagebox, ttk
 from payslip import __version__
 from payslip.converters import get_converter
 from payslip.converters.base import PdfConverter
+from payslip.core import diagnostics
 from payslip.core.pipeline import Preview, Report, build_preview, run_generation
 from payslip.core.roster import MatchedEmployee, RosterFormatError
 from payslip.core.settings import (
@@ -29,6 +30,7 @@ from payslip.core.workbook import WorkbookOpenError
 from payslip.ui.dpi import enable_dpi_awareness, scaled
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.icon import WINDOW_ICON_SIZES, icon_png
+from payslip.ui.log_export import show_error_and_offer_log
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.progress import ProgressFrame
 from payslip.ui.result import ResultFrame
@@ -80,6 +82,9 @@ class App:
 
         root.title(WINDOW_TITLE)
         self._window_icons = _set_window_icon(root)
+        # 화면에서 처리하다 생긴 뜻밖의 오류도 기록하고 알린다.
+        # (Tk 기본은 창 없는 실행 파일에서 보이지 않는 곳에 출력만 한다)
+        root.report_callback_exception = self.report_unexpected_error
         # 만드는 중에 창을 닫으면 화면 없는 Excel과 암호를 푼 임시 파일이 남을 수 있어 막는다.
         root.protocol("WM_DELETE_WINDOW", self.request_close)
         if sys.platform == "darwin":
@@ -184,7 +189,20 @@ class App:
             return
         self.root.destroy()
 
+    def report_unexpected_error(
+        self, kind: type[BaseException], error: BaseException, trace: object
+    ) -> None:
+        """버튼을 누르는 등 화면 처리 중 생긴 뜻밖의 오류. 기록하고 담당자에게 알린다."""
+        diagnostics.note_error("화면 처리 중 오류", error)
+        show_error_and_offer_log(
+            self.root,
+            "문제가 생겼습니다",
+            f"처리하지 못한 오류가 생겼습니다({kind.__name__}). "
+            "같은 일이 반복되면 프로그램을 다시 켜 주세요.",
+        )
+
     def _show(self, frame: ttk.Frame, step: int) -> None:
+        diagnostics.note(f"화면: {STEP_NAMES[step]}")
         if self._current is not None:
             self._current.destroy()
         self._current = frame
@@ -242,6 +260,7 @@ class App:
                 roster_password=selection.roster_password,
             )
         except (WorkbookOpenError, RosterFormatError) as error:
+            diagnostics.note_error("파일 읽기 실패", error)
             messagebox.showerror("파일을 읽을 수 없습니다", str(error), parent=self.root)
             return
         if not preview.sheets.employee_sheets:
@@ -305,6 +324,7 @@ class App:
                     should_stop=stop_requested.is_set,
                 )
             except Exception as error:  # 화면이 멈추지 않도록 모든 오류를 화면 스레드로 넘긴다
+                diagnostics.note_error("생성 중단", error)
                 self._events.put(("error", type(error).__name__))
             else:
                 self._events.put(("done", report, output_dir))
@@ -333,10 +353,10 @@ class App:
                 return
             elif kind == "error":
                 self._is_generating = False
-                messagebox.showerror(
+                show_error_and_offer_log(
+                    self.root,
                     "생성 중 오류가 발생했습니다",
                     f"작업을 끝내지 못했습니다({event[1]}). 처음부터 다시 시도해 주세요.",
-                    parent=self.root,
                 )
                 self.show_file_select()
                 return
@@ -409,10 +429,21 @@ def create_root() -> tk.Tk:
 
 
 def main() -> None:
-    """프로그램 창을 띄운다."""
-    root = create_root()
-    App(root, settings_path=default_settings_path())
-    root.mainloop()
+    """문제 해결용 기록을 시작하고 프로그램 창을 띄운다.
+
+    켜지다가 멈춰도 기록 폴더에 오류 종류와 코드 위치가 남는다.
+    (창 없는 실행 파일이라 달리 볼 곳이 없다)
+    """
+    diagnostics.start_log(diagnostics.default_log_dir())
+    threading.excepthook = lambda args: diagnostics.note_error("작업 스레드 오류", args.exc_value)
+    try:
+        root = create_root()
+        App(root, settings_path=default_settings_path())
+        root.mainloop()
+    except Exception as error:
+        diagnostics.note_error("프로그램이 멈춤", error)
+        raise
+    diagnostics.note("프로그램 끝")
 
 
 def _set_window_icon(root: tk.Tk) -> list[tk.PhotoImage]:

@@ -1,5 +1,5 @@
 """④ 완료 화면: 결과 요약, 만든 PDF 목록(두 번 누르면 열림), 실패 건 목록,
-실패한 직원만 다시 만들기, 압축 파일로 저장, 결과 폴더 열기 버튼.
+실패한 직원만 다시 만들기, 압축 파일로 저장, 결과 폴더 열기, 문제 기록 저장 버튼.
 """
 
 import os
@@ -14,6 +14,7 @@ from payslip import config
 from payslip.core.archive import ArchiveError, write_result_archive
 from payslip.core.pipeline import Report
 from payslip.ui.dpi import scaled
+from payslip.ui.log_export import SAVE_LOG_HINT, SAVE_LOG_TEXT, save_log
 from payslip.ui.messages import format_report_summary
 from payslip.ui.theme import HINT, PRIMARY, STRONG, TITLE
 
@@ -24,7 +25,7 @@ ENTER_KEYS = ("<Return>", "<KP_Enter>")
 
 # 표 높이(줄 수). 만든 PDF와 실패 목록이 함께 있으면 둘 다 보이도록 줄인다.
 TABLE_ROWS = 8
-SHARED_TABLE_ROWS = 4
+SHARED_TABLE_ROWS = 3
 
 
 class ResultFrame(ttk.Frame):
@@ -115,6 +116,14 @@ class ResultFrame(ttk.Frame):
         )
         # 화면 왼쪽부터 Tab이 가도록 맨 오른쪽 버튼을 마지막 순서로 보낸다.
         open_button.lift()
+
+        # 결과가 이상할 때 개발자에게 보낼 기록. 버튼 줄 바로 위에 둔다.
+        log_row = ttk.Frame(self)
+        log_row.pack(fill="x", side="bottom", pady=(8, 0), before=buttons)
+        ttk.Label(log_row, text=SAVE_LOG_HINT, style=HINT).pack(side="left")
+        ttk.Button(log_row, text=SAVE_LOG_TEXT, command=lambda: save_log(self)).pack(side="right")
+        # Tab은 버튼 줄을 다 돈 뒤 이 버튼으로 온다.
+        log_row.lift()
         self._open_button = open_button
         self._initial_focus: tk.Misc = open_button
         if not report.succeeded:

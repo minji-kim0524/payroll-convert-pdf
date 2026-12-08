@@ -4,12 +4,14 @@
 """
 
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from payslip import config
 from payslip.converters.base import ConversionError, PdfConverter
+from payslip.core import diagnostics
 from payslip.core.encrypt import EncryptionCheckError, encrypt_pdf, verify_encrypted_pdf
 from payslip.core.naming import make_payslip_filename
 from payslip.core.period import guess_pay_period
@@ -89,12 +91,35 @@ def build_preview(
         if duplicate_sheets
         else {}
     )
-    return Preview(
+    preview = Preview(
         workbook_path=workbook_path,
         sheets=sheets,
         roster_match=match_employees(sheets.employee_sheets, entries, sheet_employee_ids),
         pay_period=guess_pay_period(workbook_path.name),
         workbook_password=workbook_password,
+    )
+    _note_preview(preview, len(entries), is_roster_inside, len(duplicate_sheets))
+    return preview
+
+
+def _note_preview(
+    preview: Preview, roster_count: int, is_roster_inside: bool, id_lookup_count: int
+) -> None:
+    """미리보기 결과를 개수로만 기록한다. (시트 이름·직원 이름은 남기지 않는다)"""
+    match = preview.roster_match
+    diagnostics.note(
+        "미리보기: "
+        f"직원 시트 {len(preview.sheets.employee_sheets)}개, "
+        f"제외 시트 {len(preview.sheets.excluded_sheets)}개, "
+        f"명부 {roster_count}명({'급여대장 안' if is_roster_inside else '별도 파일'}), "
+        f"급여대장 암호 {'있음' if preview.workbook_password else '없음'}, "
+        f"귀속월 {'찾음' if preview.pay_period else '못 찾음'}"
+    )
+    diagnostics.note(
+        "짝 맞춤: "
+        f"맞음 {len(match.matched)}, 명부에 없음 {len(match.missing)}, "
+        f"동명이인 {len(match.duplicated)}, 주민번호 형식 오류 {len(match.invalid)}, "
+        f"한 사람에 여러 시트 {len(match.shared)}, 사번 읽은 시트 {id_lookup_count}"
     )
 
 
@@ -123,6 +148,8 @@ def generate_payslips(
     남은 직원은 만들지 않은 채 stopped=True인 실패로 올린다. (만드는 중인 직원은 끝까지 만든다)
     """
     total = len(employees)
+    diagnostics.note(f"생성 시작: 직원 {total}명")
+    batch_started = time.monotonic()
     output_dir.mkdir(parents=True, exist_ok=True)
     succeeded: list[Path] = []
     succeeded_sheet_names: list[str] = []
@@ -133,6 +160,7 @@ def generate_payslips(
         for index, employee in enumerate(employees):
             if should_stop is not None and should_stop():
                 stopped = True
+                diagnostics.note(f"멈춤: {index}/{total}명까지 처리, 남은 {total - index}명")
                 failed += [
                     Failure(remaining.sheet_name, STOPPED_REASON, stopped=True)
                     for remaining in employees[index:]
@@ -141,6 +169,8 @@ def generate_payslips(
             if on_progress:
                 on_progress(index, total, employee.sheet_name)
             plain_pdf = Path(temp_dir) / f"{index}.pdf"
+            started = time.monotonic()
+            step = f"직원 {index + 1}/{total}"
             try:
                 destination = output_dir / _make_destination_name(pay_period, employee)
                 if destination.exists():
@@ -153,22 +183,27 @@ def generate_payslips(
                     destination.unlink(missing_ok=True)  # 암호를 믿을 수 없는 PDF는 남기지 않는다
                     raise
             except EncryptionCheckError as error:
+                diagnostics.note_error(f"{step} 암호 확인 실패", error)
                 failed.append(
                     Failure(
                         employee.sheet_name, f"암호 확인에 실패해 만든 PDF를 지웠습니다: {error}"
                     )
                 )
             except FileExistsError:
+                diagnostics.note(f"{step} 실패: 같은 이름의 파일이 이미 있음")
                 failed.append(
                     Failure(
                         employee.sheet_name, f"같은 이름의 파일이 이미 있습니다: {destination.name}"
                     )
                 )
             except ConversionError as error:
+                diagnostics.note_error(f"{step} 변환 실패", error)
                 failed.append(Failure(employee.sheet_name, f"PDF 변환에 실패했습니다: {error}"))
             except ValueError as error:
+                diagnostics.note_error(f"{step} 실패", error)
                 failed.append(Failure(employee.sheet_name, str(error)))
             except Exception as error:  # 한 명의 실패가 전체를 멈추지 않게 한다
+                diagnostics.note_error(f"{step} 알 수 없는 오류", error)
                 failed.append(
                     Failure(
                         employee.sheet_name,
@@ -176,11 +211,16 @@ def generate_payslips(
                     )
                 )
             else:
+                diagnostics.note(f"{step} 성공 ({time.monotonic() - started:.1f}초)")
                 succeeded.append(destination)
                 succeeded_sheet_names.append(employee.sheet_name)
             finally:
                 plain_pdf.unlink(missing_ok=True)
 
+    diagnostics.note(
+        f"생성 끝: 성공 {len(succeeded)}, 실패 {len(failed)}, "
+        f"걸린 시간 {time.monotonic() - batch_started:.1f}초"
+    )
     if on_progress and not stopped:
         on_progress(total, total, None)
     return Report(tuple(succeeded), tuple(failed), tuple(succeeded_sheet_names), stopped)
@@ -203,6 +243,7 @@ def run_generation(
     """
     with decrypted_copy(preview.workbook_path, preview.workbook_password) as source:
         converter = converter_factory()
+        diagnostics.note(f"변환기: {type(converter).__name__}")
         try:
             return generate_payslips(
                 source, employees, pay_period, output_dir, converter, on_progress, should_stop

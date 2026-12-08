@@ -71,3 +71,14 @@ LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS = 24 * 60 * 60
 # 폴더·파일 경로와 명부 위치만 넣는다. 암호·주민번호·직원 이름·급여 내용은 넣지 않는다.
 SETTINGS_DIRNAME = "payslip"
 SETTINGS_FILENAME = "settings.json"
+
+# 문제 해결용 기록(진단 기록). 실행마다 파일 하나를 만들고 최근 것만 남긴다.
+# 이름·주민번호·암호·급여·시트 이름·파일 경로·오류 메시지 글자는 넣지 않는다.
+# (단계, 개수, 걸린 시간, 오류 종류와 코드 위치만 넣는다)
+LOG_DIRNAME = "payslip"
+LOG_SUBDIRNAME = "logs"
+LOG_FILENAME_PREFIX = "payslip-"
+LOG_FILENAME_SUFFIX = ".log"
+LOG_KEEP_COUNT = 10
+# 담당자가 '문제 기록 저장…'으로 저장할 때의 기본 이름. 예: "문제 기록 2026-12-09 1432.txt"
+LOG_EXPORT_FILENAME_TEMPLATE = "문제 기록 {stamp}.txt"
