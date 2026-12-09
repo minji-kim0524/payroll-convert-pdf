@@ -4,9 +4,6 @@ import re
 import tomllib
 from pathlib import Path
 
-import pytest
-from tk_helpers import make_hidden_root
-
 from payslip import __version__
 from payslip.ui.app import App
 
@@ -30,13 +27,6 @@ def test_changelog_latest_release_matches_version():
     releases = RELEASE_HEADING.findall(changelog)
     assert releases, "CHANGELOG.md에 '## 0.1.0 — 2026-12-03' 형식의 버전 제목이 없습니다."
     assert releases[0][0] == __version__
-
-
-@pytest.fixture
-def root():
-    window = make_hidden_root()
-    yield window
-    window.destroy()
 
 
 def test_masthead_shows_version(root):

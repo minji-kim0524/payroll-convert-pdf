@@ -7,7 +7,6 @@ import tkinter
 from tkinter import ttk
 
 import pytest
-from tk_helpers import make_hidden_root
 
 from payslip.ui import app as app_module
 from payslip.ui import dpi
@@ -79,13 +78,6 @@ def test_enable_dpi_awareness_returns_false_when_nothing_works(monkeypatch):
     assert enable_dpi_awareness(platform="win32") is False
     fake_dlls(monkeypatch)
     assert enable_dpi_awareness(platform="win32") is False
-
-
-@pytest.fixture
-def root():
-    window = make_hidden_root()
-    yield window
-    window.destroy()
 
 
 def set_screen_percent(window, percent):

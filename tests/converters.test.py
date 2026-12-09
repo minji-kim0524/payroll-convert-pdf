@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from payslip.converters import excel_com, get_converter, libreoffice
+from payslip.converters import ConversionError, excel_com, get_converter, libreoffice
+from payslip.converters.base import sheet_not_found
 from payslip.converters.excel_com import ExcelConverter
 from payslip.converters.libreoffice import LibreOfficeConverter
 
@@ -64,3 +65,9 @@ def test_get_converter_mac_without_libreoffice_returns_libreoffice(environment):
 
     assert isinstance(converter, LibreOfficeConverter)
     converter.close()
+
+
+def test_sheet_not_found_message_names_the_sheet():
+    error = sheet_not_found("김민지")
+    assert isinstance(error, ConversionError)
+    assert str(error) == "급여대장에서 '김민지' 시트를 찾지 못했습니다."

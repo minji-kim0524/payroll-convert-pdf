@@ -13,6 +13,7 @@ from payslip.core.roster import (
     MatchedEmployee,
     RosterEntry,
     RosterFormatError,
+    RosterMatch,
     extract_birth_date,
     extract_password,
     extract_phone_suffix,
@@ -424,3 +425,16 @@ def test_read_sheet_employee_ids_fixture_workbook(tmp_path):
     )
 
     assert read_sheet_employee_ids(path, ["김민지", "김민지(2)"]) == {"김민지(2)": "2048"}
+
+
+def test_problem_count_adds_every_problem_list():
+    match = RosterMatch(
+        matched=(),
+        missing=("가",),
+        duplicated=("나", "다"),
+        invalid=("라",),
+        shared=("마", "바"),
+    )
+    assert match.problem_count == 6
+    assert match.has_problems is True
+    assert RosterMatch((), (), (), ()).problem_count == 0

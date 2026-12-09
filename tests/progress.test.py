@@ -3,18 +3,8 @@
 화면을 띄울 수 없는 환경(디스플레이 없는 서버 등)에서는 건너뛴다.
 """
 
-import pytest
-from tk_helpers import make_hidden_root
-
 from payslip.ui.messages import STOPPING_TEXT
 from payslip.ui.progress import STOP_BUTTON_TEXT, ProgressFrame
-
-
-@pytest.fixture
-def root():
-    window = make_hidden_root()
-    yield window
-    window.destroy()
 
 
 def _status(frame: ProgressFrame) -> str:

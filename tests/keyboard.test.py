@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 from make_fixtures import create_payroll_workbook, fake_roster_rows, write_blank_pdf
-from tk_helpers import make_hidden_root
+from tk_helpers import find_button
 
 from payslip.core.pipeline import Failure, Preview, Report
 from payslip.core.roster import MatchedEmployee, RosterMatch
@@ -28,13 +28,6 @@ class NeverConverter:
 
 
 @pytest.fixture
-def root():
-    window = make_hidden_root()
-    yield window
-    window.destroy()
-
-
-@pytest.fixture
 def app(root):
     return App(root, converter_factory=NeverConverter)
 
@@ -49,16 +42,6 @@ def workbook(tmp_path) -> Path:
 def key_on(widget):
     """그 위젯에 초점이 있을 때 누른 키처럼 보이게 한다."""
     return SimpleNamespace(widget=widget)
-
-
-def find_button(frame, text):
-    stack = list(frame.winfo_children())
-    while stack:
-        widget = stack.pop()
-        stack.extend(widget.winfo_children())
-        if widget.winfo_class() == "TButton" and widget.cget("text") == text:
-            return widget
-    raise AssertionError(f"'{text}' 버튼이 없습니다.")
 
 
 def show_preview(app, workbook):

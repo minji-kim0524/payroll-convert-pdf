@@ -7,7 +7,6 @@
 from pathlib import Path
 
 import pytest
-from tk_helpers import make_hidden_root
 
 from payslip.core.pipeline import Preview
 from payslip.core.roster import MatchedEmployee, RosterMatch
@@ -19,13 +18,6 @@ KIM_1 = MatchedEmployee("김민지", "0000001", name="김민지", needs_phone_su
 KIM_2 = MatchedEmployee("김민지(2)", "0000002", name="김민지", needs_phone_suffix=True)
 KIM_3 = MatchedEmployee("김민지(3)", "0000003", name="김민지", name_suffix="980101")
 LEE = MatchedEmployee("이영희", "0000004")
-
-
-@pytest.fixture
-def root():
-    window = make_hidden_root()
-    yield window
-    window.destroy()
 
 
 @pytest.fixture

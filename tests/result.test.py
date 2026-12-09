@@ -8,41 +8,13 @@ from pathlib import Path
 
 import pytest
 from make_fixtures import write_blank_pdf
-from tk_helpers import make_hidden_root
+from tk_helpers import button_texts, find_button
 
 from payslip.core.pipeline import Failure, Report
 from payslip.ui import result as result_module
 from payslip.ui.result import ResultFrame
 
 RETRY_TEXT = "실패한 직원만 다시 만들기"
-
-
-@pytest.fixture
-def root():
-    window = make_hidden_root()
-    yield window
-    window.destroy()
-
-
-def _button_texts(frame: ResultFrame) -> list[str]:
-    texts = []
-    stack = list(frame.winfo_children())
-    while stack:
-        widget = stack.pop()
-        stack.extend(widget.winfo_children())
-        if widget.winfo_class() == "TButton":
-            texts.append(widget.cget("text"))
-    return texts
-
-
-def _find_button(frame: ResultFrame, text: str):
-    stack = list(frame.winfo_children())
-    while stack:
-        widget = stack.pop()
-        stack.extend(widget.winfo_children())
-        if widget.winfo_class() == "TButton" and widget.cget("text") == text:
-            return widget
-    raise AssertionError(f"'{text}' 버튼이 없습니다.")
 
 
 def test_result_with_failures_shows_retry_button_and_calls_it(root, tmp_path):
@@ -52,7 +24,7 @@ def test_result_with_failures_shows_retry_button_and_calls_it(root, tmp_path):
     frame = ResultFrame(
         root, report, tmp_path, on_restart=lambda: None, on_retry_failed=lambda: calls.append(True)
     )
-    button = _find_button(frame, RETRY_TEXT)
+    button = find_button(frame, RETRY_TEXT)
     button.invoke()
 
     assert calls == [True]
@@ -67,7 +39,7 @@ def test_result_all_succeeded_has_no_retry_button(root, tmp_path):
         on_retry_failed=lambda: None,
     )
 
-    assert RETRY_TEXT not in _button_texts(frame)
+    assert RETRY_TEXT not in button_texts(frame)
 
 
 def test_result_without_retry_handler_has_no_retry_button(root, tmp_path):
@@ -75,7 +47,7 @@ def test_result_without_retry_handler_has_no_retry_button(root, tmp_path):
         root, Report((), (Failure("이영희", "이유"),)), tmp_path, on_restart=lambda: None
     )
 
-    assert RETRY_TEXT not in _button_texts(frame)
+    assert RETRY_TEXT not in button_texts(frame)
 
 
 def test_save_archive_writes_zip_to_chosen_place(root, tmp_path, monkeypatch):
@@ -169,8 +141,8 @@ def test_result_stopped_shows_title_and_resume_button(root, tmp_path):
     )
 
     assert "중간에 멈췄습니다" in _labels(frame)
-    assert RETRY_TEXT not in _button_texts(frame)
-    button = _find_button(frame, result_module.RESUME_TEXT)
+    assert RETRY_TEXT not in button_texts(frame)
+    button = find_button(frame, result_module.RESUME_TEXT)
     button.invoke()
     assert calls == [True]
 
@@ -183,7 +155,7 @@ def test_result_failures_without_stop_keep_retry_title(root, tmp_path):
     )
 
     assert "일부 직원은 만들지 못했습니다" in _labels(frame)
-    assert result_module.RESUME_TEXT not in _button_texts(frame)
+    assert result_module.RESUME_TEXT not in button_texts(frame)
 
 
 def _report_with_pdfs(output_dir: Path) -> Report:
@@ -283,6 +255,6 @@ def test_result_always_has_save_log_button(root, tmp_path, monkeypatch, report):
     monkeypatch.setattr(result_module, "save_log", saved.append)
     frame = ResultFrame(root, report, tmp_path, on_restart=lambda: None)
 
-    _find_button(frame, "문제 기록 저장…").invoke()
+    find_button(frame, "문제 기록 저장…").invoke()
 
     assert saved == [frame]
