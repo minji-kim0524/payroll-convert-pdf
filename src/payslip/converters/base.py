@@ -8,6 +8,11 @@ class ConversionError(Exception):
     """시트를 PDF로 변환하지 못했을 때 발생한다."""
 
 
+def sheet_not_found(sheet_name: str) -> ConversionError:
+    """급여대장에 sheet_name 시트가 없을 때의 오류. 두 변환기가 같은 문구를 쓴다."""
+    return ConversionError(f"급여대장에서 '{sheet_name}' 시트를 찾지 못했습니다.")
+
+
 class PdfConverter(Protocol):
     """급여대장의 시트 하나를 PDF 파일 하나로 변환한다.
 

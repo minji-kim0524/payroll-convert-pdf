@@ -30,6 +30,7 @@ from payslip.core.workbook import WorkbookOpenError
 from payslip.ui.dpi import enable_dpi_awareness, scaled
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.icon import WINDOW_ICON_SIZES, icon_png
+from payslip.ui.keys import ENTER_KEYS
 from payslip.ui.log_export import show_error_and_offer_log
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.progress import ProgressFrame
@@ -52,7 +53,6 @@ WINDOW_SIZE = (720, 680)  # 100% 배율 기준 (너비, 높이)
 MIN_WINDOW_SIZE = (720, 620)
 SCREEN_MARGIN = 80  # 작업 표시줄·창 제목 줄 몫으로 남겨 둘 높이
 QUEUE_POLL_MS = 100
-ENTER_KEYS = ("<Return>", "<KP_Enter>")
 
 
 class App:

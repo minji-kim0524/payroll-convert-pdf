@@ -1,6 +1,7 @@
 """출력 PDF 파일명을 만든다. 형식은 config.PDF_FILENAME_TEMPLATE을 따른다."""
 
 from payslip import config
+from payslip.core.period import is_pay_period
 
 _FORBIDDEN = frozenset(config.FORBIDDEN_FILENAME_CHARS)
 
@@ -44,5 +45,5 @@ def make_output_dirname(pay_period: int) -> str:
 
 
 def _check_pay_period(pay_period: int) -> None:
-    if isinstance(pay_period, bool) or not 1 <= pay_period <= 12:
+    if not is_pay_period(pay_period):
         raise ValueError(f"귀속월은 1~12 사이여야 합니다: {pay_period}")

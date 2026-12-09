@@ -25,7 +25,7 @@ import zipfile
 from pathlib import Path
 
 from payslip import config
-from payslip.converters.base import ConversionError
+from payslip.converters.base import ConversionError, sheet_not_found
 
 _WORKBOOK_PART = "xl/workbook.xml"
 _COPY_STEM = "sheet"
@@ -218,7 +218,7 @@ def _show_only_sheet(workbook_xml: str, sheet_name: str) -> str:
     tags = list(_SHEET_TAG.finditer(workbook_xml))
     names = [_sheet_name_of(tag.group()) for tag in tags]
     if sheet_name not in names:
-        raise ConversionError(f"급여대장에서 '{sheet_name}' 시트를 찾지 못했습니다.")
+        raise sheet_not_found(sheet_name)
     target_index = names.index(sheet_name)
 
     pieces: list[str] = []

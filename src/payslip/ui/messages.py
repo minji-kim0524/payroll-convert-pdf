@@ -14,9 +14,7 @@ from payslip.core.roster import MatchedEmployee
 def format_preview_summary(preview: Preview) -> str:
     """미리보기 맨 위에 보여 줄 한 줄 요약."""
     match = preview.roster_match
-    problem_count = (
-        len(match.missing) + len(match.duplicated) + len(match.invalid) + len(match.shared)
-    )
+    problem_count = match.problem_count
     summary = (
         f"직원 시트 {len(preview.sheets.employee_sheets)}개 · 명부와 일치 {len(match.matched)}명"
     )

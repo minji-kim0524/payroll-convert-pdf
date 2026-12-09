@@ -77,8 +77,13 @@ class RosterMatch:
     shared: tuple[str, ...] = ()  # 명부의 같은 사람에게 둘 이상 짝지어진 시트
 
     @property
+    def problem_count(self) -> int:
+        """PDF를 만들 수 없어 담당자가 확인해야 하는 시트 수."""
+        return len(self.missing) + len(self.duplicated) + len(self.invalid) + len(self.shared)
+
+    @property
     def has_problems(self) -> bool:
-        return bool(self.missing or self.duplicated or self.invalid or self.shared)
+        return self.problem_count > 0
 
 
 def load_roster(
@@ -102,7 +107,7 @@ def load_roster(
         name_column, id_column, employee_id_column = _find_header(rows)
         entries: list[RosterEntry] = []
         for row in rows:
-            name = _normalize_name(_cell(row, name_column))
+            name = _without_spaces(_cell(row, name_column))
             if not name:
                 continue
             resident_number = _cell(row, id_column)
@@ -161,8 +166,7 @@ def normalize_employee_id(value: object) -> str | None:
         return None
     if isinstance(value, float) and value.is_integer():
         value = int(value)
-    text = "".join(str(value).split())
-    return text or None
+    return _without_spaces(value) or None
 
 
 def extract_phone_suffix(phone_number: str) -> str | None:
@@ -310,7 +314,7 @@ def _pick_by_employee_id(
 def _group_by_name(entries: Iterable[RosterEntry]) -> dict[str, list[RosterEntry]]:
     entries_by_name: defaultdict[str, list[RosterEntry]] = defaultdict(list)
     for entry in entries:
-        entries_by_name[_normalize_name(entry.name)].append(entry)
+        entries_by_name[_without_spaces(entry.name)].append(entry)
     return dict(entries_by_name)
 
 
@@ -322,7 +326,7 @@ def _candidates_for_sheet(
     번호가 붙은 시트('김민지(2)')는 명부에 그 이름의 동명이인이 있을 때만 '김민지'로 본다.
     동명이인이 아닌데 번호를 떼면 두 시트가 한 사람에게 짝지어질 수 있기 때문이다.
     """
-    name = _normalize_name(sheet_name)
+    name = _without_spaces(sheet_name)
     if name in entries_by_name:
         return entries_by_name[name]
     copy_number = _SHEET_COPY_NUMBER.match(name)
@@ -336,7 +340,7 @@ def _candidates_for_sheet(
 def _find_employee_id_in_rows(rows: Iterable[Sequence[object]]) -> str | None:
     for row in rows:
         for column, cell in enumerate(row):
-            text = _normalize_header(cell)
+            text = _without_spaces(cell)
             for header in config.EMPLOYEE_ID_HEADERS:
                 if not text.startswith(header):
                     continue
@@ -369,7 +373,7 @@ def _find_header(rows: Iterator[Sequence[object]]) -> tuple[int, int, int | None
     """
     # range를 앞에 둬야 제한 줄 수를 넘었을 때 rows를 한 줄 더 소비하지 않는다.
     for _, row in zip(range(config.ROSTER_HEADER_SEARCH_ROWS), rows, strict=False):
-        headers = [_normalize_header(cell) for cell in row]
+        headers = [_without_spaces(cell) for cell in row]
         name_column = _index_of_any(headers, config.ROSTER_NAME_HEADERS)
         id_column = _index_of_any(headers, config.ROSTER_ID_HEADERS)
         if name_column is not None and id_column is not None:
@@ -391,9 +395,6 @@ def _cell(row: Sequence[object], column: int) -> object:
     return row[column] if column < len(row) else None
 
 
-def _normalize_header(value: object) -> str:
-    return "".join(str(value).split()) if value is not None else ""
-
-
-def _normalize_name(value: object) -> str:
+def _without_spaces(value: object) -> str:
+    """셀 값을 공백을 모두 뺀 글자로 바꾼다. 이름·헤더·사번 비교에 쓴다. 빈 셀은 ''."""
     return "".join(str(value).split()) if value is not None else ""

@@ -25,7 +25,7 @@ from typing import Any
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from payslip.converters.base import ConversionError
+from payslip.converters.base import ConversionError, sheet_not_found
 
 # Excel이 정해 둔 값 (Microsoft Excel 개체 모델의 상수)
 _XL_TYPE_PDF = 0  # XlFixedFormatType.xlTypePDF
@@ -187,7 +187,7 @@ def _find_sheet(workbook: Any, sheet_name: str) -> Any:
     for sheet in workbook.Worksheets:
         if sheet.Name == sheet_name:
             return sheet
-    raise ConversionError(f"급여대장에서 '{sheet_name}' 시트를 찾지 못했습니다.")
+    raise sheet_not_found(sheet_name)
 
 
 def _start_excel_application() -> Any:

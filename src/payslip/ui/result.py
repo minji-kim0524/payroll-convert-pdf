@@ -14,6 +14,7 @@ from payslip import config
 from payslip.core.archive import ArchiveError, write_result_archive
 from payslip.core.pipeline import Report
 from payslip.ui.dpi import scaled
+from payslip.ui.keys import ENTER_KEYS
 from payslip.ui.log_export import SAVE_LOG_HINT, SAVE_LOG_TEXT, save_log
 from payslip.ui.messages import format_report_summary
 from payslip.ui.theme import HINT, PRIMARY, STRONG, TITLE
@@ -21,7 +22,6 @@ from payslip.ui.theme import HINT, PRIMARY, STRONG, TITLE
 RETRY_TEXT = "실패한 직원만 다시 만들기"
 RESUME_TEXT = "남은 직원 이어서 만들기"
 OPEN_PDF_HINT = "파일을 두 번 누르거나 고른 뒤 Enter를 누르면 PDF가 열립니다."
-ENTER_KEYS = ("<Return>", "<KP_Enter>")
 
 # 표 높이(줄 수). 만든 PDF와 실패 목록이 함께 있으면 둘 다 보이도록 줄인다.
 TABLE_ROWS = 8
