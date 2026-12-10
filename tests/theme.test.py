@@ -10,7 +10,7 @@ import pytest
 from tk_helpers import make_hidden_root
 
 from payslip.ui import theme
-from payslip.ui.theme import PALETTE, apply_theme, serif_family
+from payslip.ui.theme import PALETTE, apply_theme, pin_to_bottom, serif_family
 
 STYLES = (
     ".",
@@ -102,3 +102,18 @@ def test_serif_family_falls_back_when_none_installed(root, monkeypatch):
 def _mapped_values(style: ttk.Style, name: str, option: str) -> list[tuple]:
     mapped = style.map(name, query_opt=option) or []
     return [(entry[:-1], entry[-1]) for entry in mapped]
+
+
+def test_pin_to_bottom_keeps_button_row_ahead_of_earlier_content(root):
+    frame = ttk.Frame(root)
+    content = ttk.Label(frame, text="내용")
+    content.pack()
+    buttons = ttk.Frame(frame)
+    options = ttk.Frame(frame)
+
+    pin_to_bottom(buttons)
+    pin_to_bottom(options, gap=18, position=1)
+
+    assert frame.pack_slaves() == [buttons, options, content]
+    assert buttons.pack_info()["side"] == "bottom"
+    assert str(options.pack_info()["pady"]) in ("18 0", "(18, 0)")

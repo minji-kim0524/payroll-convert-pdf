@@ -4,6 +4,7 @@ import pytest
 
 from payslip.core import diagnostics
 from payslip.core.diagnostics import DiagnosticLog
+from payslip.ui import dialogs as dialogs_module
 from payslip.ui import log_export
 
 
@@ -23,7 +24,7 @@ def dialogs(monkeypatch):
     calls: dict[str, list] = {"save": [], "info": [], "error": [], "ask": []}
     answers = {"save": "", "ask": False}
     monkeypatch.setattr(
-        log_export.filedialog,
+        dialogs_module.filedialog,
         "asksaveasfilename",
         lambda **options: calls["save"].append(options) or answers["save"],
     )

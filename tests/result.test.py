@@ -11,6 +11,7 @@ from make_fixtures import write_blank_pdf
 from tk_helpers import button_texts, find_button
 
 from payslip.core.pipeline import Failure, Report
+from payslip.ui import dialogs
 from payslip.ui import result as result_module
 from payslip.ui.result import ResultFrame
 
@@ -57,7 +58,7 @@ def test_save_archive_writes_zip_to_chosen_place(root, tmp_path, monkeypatch):
     asked: list[dict] = []
     destination = tmp_path / "보낼 파일.zip"
     monkeypatch.setattr(
-        result_module.filedialog,
+        dialogs.filedialog,
         "asksaveasfilename",
         lambda **options: asked.append(options) or str(destination),
     )
@@ -77,7 +78,7 @@ def test_save_archive_writes_zip_to_chosen_place(root, tmp_path, monkeypatch):
 
 
 def test_save_archive_cancelled_writes_nothing(root, tmp_path, monkeypatch):
-    monkeypatch.setattr(result_module.filedialog, "asksaveasfilename", lambda **options: "")
+    monkeypatch.setattr(dialogs.filedialog, "asksaveasfilename", lambda **options: "")
     called: list[bool] = []
     monkeypatch.setattr(result_module, "write_result_archive", lambda *args: called.append(True))
     frame = ResultFrame(root, Report((), ()), tmp_path / "out", on_restart=lambda: None)
@@ -90,7 +91,7 @@ def test_save_archive_cancelled_writes_nothing(root, tmp_path, monkeypatch):
 def test_save_archive_error_shows_message(root, tmp_path, monkeypatch):
     missing = tmp_path / "out" / "없는 파일.pdf"
     monkeypatch.setattr(
-        result_module.filedialog,
+        dialogs.filedialog,
         "asksaveasfilename",
         lambda **options: str(tmp_path / "결과.zip"),
     )
@@ -108,7 +109,7 @@ def test_save_archive_error_shows_message(root, tmp_path, monkeypatch):
 
 def test_save_archive_without_zip_suffix_reports_saved_zip_path(root, tmp_path, monkeypatch):
     monkeypatch.setattr(
-        result_module.filedialog, "asksaveasfilename", lambda **options: str(tmp_path / "결과")
+        dialogs.filedialog, "asksaveasfilename", lambda **options: str(tmp_path / "결과")
     )
     messages: list[str] = []
     monkeypatch.setattr(
