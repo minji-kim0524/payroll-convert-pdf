@@ -20,7 +20,15 @@ from payslip.ui.messages import (
     format_preview_summary,
     format_problem_lines,
 )
-from payslip.ui.theme import HINT, KICKER, PRIMARY, STRONG, TITLE
+from payslip.ui.theme import (
+    HINT,
+    KICKER,
+    PRIMARY,
+    SCREEN_PADDING,
+    STRONG,
+    TITLE,
+    pin_to_bottom,
+)
 
 RETRY_NOTE = "지난번에 만들지 못한 직원만 골라 두었습니다. 다른 직원도 고를 수 있습니다."
 NO_PROBLEM_TEXT = "없습니다. 모든 직원이 명부와 맞습니다."
@@ -49,7 +57,7 @@ class PreviewFrame(ttk.Frame):
         pay_period·base_dir를 주면 파일명에서 추정한 귀속월·급여대장 폴더 대신 그 값을 쓴다.
         base_dir가 없고 remembered_base_dir(지난번 저장 위치)가 있으면 그 위치를 쓰고 알려 준다.
         """
-        super().__init__(master, padding=(28, 20, 28, 24))
+        super().__init__(master, padding=SCREEN_PADDING)
         self._preview = preview
         self._on_back = on_back
         self._on_generate = on_generate
@@ -171,10 +179,9 @@ class PreviewFrame(ttk.Frame):
         options.columnconfigure(3, weight=1)
 
         buttons = ttk.Frame(self)
-        # 버튼 줄과 옵션 칸이 먼저 자리를 잡게 한다. (창이 내용보다 작으면 pack은 나중에 넣은 것부터
-        # 자르므로, 그러면 직원 목록이 줄어든다) 만든 순서는 그대로라 Tab 순서는 바뀌지 않는다.
-        buttons.pack(fill="x", side="bottom", pady=(20, 0), before=self.pack_slaves()[0])
-        options.pack(fill="x", side="bottom", pady=(18, 0), before=self.pack_slaves()[1])
+        # 버튼 줄과 옵션 칸이 먼저 자리를 잡게 한다. 창이 작으면 직원 목록이 줄어든다.
+        pin_to_bottom(buttons)
+        pin_to_bottom(options, gap=18, position=1)
         ttk.Button(buttons, text="‹ 이전", command=on_back).pack(side="left")
         ttk.Button(buttons, text="PDF 만들기", style=PRIMARY, command=self._start).pack(
             side="right"

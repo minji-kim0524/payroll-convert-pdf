@@ -11,7 +11,7 @@ from payslip.ui.messages import (
     format_progress,
     format_time_left,
 )
-from payslip.ui.theme import HINT, STRONG, TITLE
+from payslip.ui.theme import HINT, SCREEN_PADDING, STRONG, TITLE, pin_to_bottom
 
 STOP_BUTTON_TEXT = "멈추기"
 
@@ -30,7 +30,7 @@ class ProgressFrame(ttk.Frame):
 
         clock은 남은 시간을 잴 시계다. (테스트에서 바꿔 끼운다)
         """
-        super().__init__(master, padding=(28, 20, 28, 24))
+        super().__init__(master, padding=SCREEN_PADDING)
         self._status_text = tk.StringVar(value="준비 중…")
         self._time_left_text = tk.StringVar(value="")
         self._clock = clock
@@ -54,8 +54,7 @@ class ProgressFrame(ttk.Frame):
         self.stop_button: ttk.Button | None = None
         if on_stop is not None:
             buttons = ttk.Frame(self)
-            # 창이 작아도 버튼 줄이 잘리지 않게 먼저 자리를 잡는다.
-            buttons.pack(fill="x", side="bottom", pady=(20, 0), before=self.pack_slaves()[0])
+            pin_to_bottom(buttons)
             # 초점은 미리 두지 않는다. Enter를 잘못 눌러 멈추지 않게, Tab으로 옮겨야 누를 수 있다.
             self.stop_button = ttk.Button(buttons, text=STOP_BUTTON_TEXT, command=self.request_stop)
             self.stop_button.pack(side="left")

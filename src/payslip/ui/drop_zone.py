@@ -23,7 +23,7 @@ from payslip.core.workbook import (
     load_sheet_names,
 )
 from payslip.ui.dpi import scaled
-from payslip.ui.theme import HINT, PRIMARY, TITLE
+from payslip.ui.theme import HINT, PRIMARY, SCREEN_PADDING, TITLE, pin_to_bottom
 
 EXCEL_FILE_TYPES = [("엑셀 파일", "*.xlsx *.xlsm"), ("모든 파일", "*.*")]
 EXCEL_SUFFIXES = (".xlsx", ".xlsm")
@@ -80,7 +80,7 @@ class FileSelectFrame(ttk.Frame):
 
         '기억 지우기'를 누르면 on_forget을 부른다.
         """
-        super().__init__(master, padding=(28, 20, 28, 24))
+        super().__init__(master, padding=SCREEN_PADDING)
         self._on_next = on_next
         self._on_forget = on_forget
         self._workbook_path: Path | None = None
@@ -161,8 +161,7 @@ class FileSelectFrame(ttk.Frame):
         )
 
         footer = ttk.Frame(self)
-        # '다음' 줄이 먼저 자리를 잡게 한다. (창이 내용보다 작으면 pack은 나중에 넣은 것부터 자른다)
-        footer.pack(fill="x", side="bottom", pady=(24, 0), before=self.pack_slaves()[0])
+        pin_to_bottom(footer, gap=24)
         self._next_button = ttk.Button(footer, text="다음 ›", style=PRIMARY, command=self._go_next)
         self._next_button.pack(side="right")
         # '다음'을 왜 누를 수 없는지 버튼 옆에 알려 준다.

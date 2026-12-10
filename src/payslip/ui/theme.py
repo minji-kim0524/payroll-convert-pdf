@@ -49,6 +49,11 @@ RULE = "Rule.TFrame"
 ACCENT_RULE = "AccentRule.TFrame"
 PRIMARY = "Primary.TButton"
 
+# 단계 화면(파일 선택·미리보기·진행·완료) 바깥 여백. 100% 배율 기준 (왼쪽, 위, 오른쪽, 아래)
+SCREEN_PADDING = (28, 20, 28, 24)
+# 화면 아래 버튼 줄과 그 위 내용 사이 간격
+BUTTON_ROW_GAP = 20
+
 
 def serif_family(root: tk.Misc) -> str:
     """이 PC에 있는 명조 글꼴 이름. 하나도 없으면 Tk 기본 세리프."""
@@ -238,3 +243,18 @@ def apply_theme(root: tk.Tk) -> None:
 def rule(master: tk.Misc, accent: bool = False) -> ttk.Frame:
     """1px 가로 구분선."""
     return ttk.Frame(master, height=1 if not accent else 2, style=ACCENT_RULE if accent else RULE)
+
+
+def pin_to_bottom(widget: tk.Misc, gap: int = BUTTON_ROW_GAP, position: int = 0) -> None:
+    """widget(버튼 줄 등)을 부모 화면 맨 아래에 놓고, 다른 내용보다 먼저 자리를 잡게 한다.
+
+    창이 내용보다 작으면 pack은 나중에 자리를 잡은 것부터 자르므로, 버튼 줄이 잘리지 않게 한다.
+    만든 순서는 그대로라 Tab 순서는 바뀌지 않는다.
+    position은 이미 고정한 줄 수다. 그 위에 한 줄 더 고정할 때 1을 준다.
+    """
+    widget.pack(  # type: ignore[call-arg]
+        fill="x",
+        side="bottom",
+        pady=(gap, 0),
+        before=widget.master.pack_slaves()[position],  # type: ignore[union-attr]
+    )

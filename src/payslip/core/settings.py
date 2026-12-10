@@ -8,11 +8,11 @@
 import json
 import os
 import sys
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from payslip.config import SETTINGS_DIRNAME, SETTINGS_FILENAME
+from payslip.config import APP_DIRNAME, SETTINGS_FILENAME
+from payslip.core.files import replace_atomically
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ def default_settings_path() -> Path:
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / SETTINGS_DIRNAME / SETTINGS_FILENAME
+    return base / APP_DIRNAME / SETTINGS_FILENAME
 
 
 def load_settings(path: Path) -> LastSettings:
@@ -67,14 +67,12 @@ def save_settings(path: Path, settings: LastSettings) -> bool:
         "roster_path": _write_path(settings.roster_path),
         "output_base_dir": _write_path(settings.output_base_dir),
     }
-    temporary = path.with_name(path.name + ".tmp")
+    content = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(path)  # 쓰는 도중 꺼져도 예전 파일이 깨지지 않게 다 쓴 뒤 바꿔 끼운다
+        # 쓰는 도중 꺼져도 예전 파일이 깨지지 않게 다 쓴 뒤 바꿔 끼운다
+        replace_atomically(path, lambda output: output.write(content))
     except OSError:
-        with suppress(OSError):  # 폴더를 만들지 못했으면 지울 임시 파일도 없다
-            temporary.unlink(missing_ok=True)
         return False
     return True
 

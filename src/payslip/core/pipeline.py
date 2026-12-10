@@ -156,7 +156,7 @@ def generate_payslips(
     failed: list[Failure] = []
     stopped = False
 
-    with tempfile.TemporaryDirectory(prefix="payslip-") as temp_dir:
+    with tempfile.TemporaryDirectory(prefix=config.TEMP_PREFIX) as temp_dir:
         for index, employee in enumerate(employees):
             if should_stop is not None and should_stop():
                 stopped = True

@@ -72,7 +72,7 @@ class LibreOfficeConverter:
                 "LibreOffice를 찾지 못했습니다. LibreOffice를 설치한 뒤 다시 시도해 주세요."
             )
         # 시트만 남긴 급여대장 복사본과 변환된 PDF는 이 임시 폴더를 벗어나지 않고 함께 지워진다.
-        with tempfile.TemporaryDirectory(prefix="payslip-libreoffice-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix=f"{config.TEMP_PREFIX}libreoffice-") as temp_dir:
             work_dir = Path(temp_dir)
             single_sheet_copy = work_dir / f"{_COPY_STEM}{workbook_path.suffix.lower()}"
             write_single_sheet_workbook(workbook_path, sheet_name, single_sheet_copy)

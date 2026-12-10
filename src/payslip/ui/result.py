@@ -8,16 +8,17 @@ import sys
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from payslip import config
 from payslip.core.archive import ArchiveError, write_result_archive
 from payslip.core.pipeline import Report
+from payslip.ui.dialogs import ask_save_path, show_saved
 from payslip.ui.dpi import scaled
 from payslip.ui.keys import ENTER_KEYS
 from payslip.ui.log_export import SAVE_LOG_HINT, SAVE_LOG_TEXT, save_log
 from payslip.ui.messages import format_report_summary
-from payslip.ui.theme import HINT, PRIMARY, STRONG, TITLE
+from payslip.ui.theme import HINT, PRIMARY, SCREEN_PADDING, STRONG, TITLE, pin_to_bottom
 
 RETRY_TEXT = "실패한 직원만 다시 만들기"
 RESUME_TEXT = "남은 직원 이어서 만들기"
@@ -43,7 +44,7 @@ class ResultFrame(ttk.Frame):
 
         중간에 멈췄으면 같은 버튼을 '남은 직원 이어서 만들기'로 보여 준다.
         """
-        super().__init__(master, padding=(28, 20, 28, 24))
+        super().__init__(master, padding=SCREEN_PADDING)
         self._report = report
         self._output_dir = output_dir
 
@@ -98,8 +99,7 @@ class ResultFrame(ttk.Frame):
             table.pack(fill="both", expand=True)
 
         buttons = ttk.Frame(self)
-        # 버튼 줄이 먼저 자리를 잡게 한다. (창이 내용보다 작으면 pack은 나중에 넣은 것부터 자른다)
-        buttons.pack(fill="x", side="bottom", pady=(20, 0), before=self.pack_slaves()[0])
+        pin_to_bottom(buttons)
         restart_button = ttk.Button(buttons, text="처음으로", command=on_restart)
         restart_button.pack(side="left")
         if report.failed and on_retry_failed is not None:
@@ -150,26 +150,25 @@ class ResultFrame(ttk.Frame):
 
     def save_archive(self) -> None:
         """저장할 곳을 물어, 만든 PDF와 생성 결과 목록을 압축 파일 하나로 저장한다."""
-        selected = filedialog.asksaveasfilename(
-            parent=self,
-            title="압축 파일로 저장",
-            initialdir=self._output_dir.parent,
-            initialfile=self.default_archive_name,
-            defaultextension=".zip",
-            filetypes=[("압축 파일", "*.zip")],
+        selected = ask_save_path(
+            self,
+            "압축 파일로 저장",
+            self._output_dir.parent,
+            self.default_archive_name,
+            ("압축 파일", ".zip"),
         )
-        if not selected:
+        if selected is None:
             return
         try:
-            destination = write_result_archive(self._report, Path(selected))
+            destination = write_result_archive(self._report, selected)
         except ArchiveError as error:
             messagebox.showerror("압축 파일을 저장하지 못했습니다", str(error), parent=self)
             return
-        messagebox.showinfo(
-            "저장했습니다",
-            f"{destination}\n\nPDF {len(self._report.succeeded)}개와 생성 결과 목록"
+        show_saved(
+            self,
+            destination,
+            f"PDF {len(self._report.succeeded)}개와 생성 결과 목록"
             f"({config.RESULT_LIST_FILENAME})을 담았습니다.",
-            parent=self,
         )
 
     @property

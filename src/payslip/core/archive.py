@@ -4,14 +4,14 @@ PDF는 직원별 암호가 걸린 그대로 넣는다. 목록에는 주민번호
 """
 
 import io
-import os
-import tempfile
 import zipfile
 from pathlib import Path
+from typing import BinaryIO
 
 from openpyxl import Workbook
 
 from payslip import config
+from payslip.core.files import replace_atomically
 from payslip.core.pipeline import Report
 
 RESULT_SUCCEEDED = "성공"
@@ -63,20 +63,15 @@ def write_result_archive(report: Report, destination: Path) -> Path:
             + ", ".join(missing)
         )
 
-    temp_path: Path | None = None
+    def write_zip(output: BinaryIO) -> None:
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(config.RESULT_LIST_FILENAME, _make_result_list(report))
+            for path in report.succeeded:
+                archive.write(path, arcname=path.name)
+
     try:
-        with tempfile.NamedTemporaryFile(
-            dir=destination.parent, prefix=".payslip-", suffix=".zip", delete=False
-        ) as temp_file:
-            temp_path = Path(temp_file.name)
-            with zipfile.ZipFile(temp_file, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(config.RESULT_LIST_FILENAME, _make_result_list(report))
-                for path in report.succeeded:
-                    archive.write(path, arcname=path.name)
-        os.replace(temp_path, destination)
+        replace_atomically(destination, write_zip)
     except OSError as error:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
         raise ArchiveError(
             f"압축 파일을 저장하지 못했습니다: {destination.name} "
             "(저장 위치에 쓸 수 있는지, 같은 파일이 열려 있지 않은지 확인해 주세요)"

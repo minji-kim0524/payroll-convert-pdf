@@ -90,7 +90,7 @@ def decrypted_copy(path: Path, file_password: str | None) -> Iterator[Path]:
     if not is_encrypted_workbook(path):
         yield path
         return
-    with tempfile.TemporaryDirectory(prefix="payslip-") as temp_dir:
+    with tempfile.TemporaryDirectory(prefix=config.TEMP_PREFIX) as temp_dir:
         copy_path = Path(temp_dir) / f"급여대장{path.suffix.lower()}"
         with copy_path.open("wb") as output:
             _decrypt(path, file_password, output)

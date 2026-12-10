@@ -38,10 +38,10 @@ def default_log_dir() -> Path:
     """운영체제별 기록 폴더. 설정 파일과 달리 로밍되지 않는 곳에 둔다."""
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-        return base / config.LOG_DIRNAME / config.LOG_SUBDIRNAME
+        return base / config.APP_DIRNAME / config.LOG_SUBDIRNAME
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Logs" / config.LOG_DIRNAME
-    return Path.home() / ".local" / "state" / config.LOG_DIRNAME / config.LOG_SUBDIRNAME
+        return Path.home() / "Library" / "Logs" / config.APP_DIRNAME
+    return Path.home() / ".local" / "state" / config.APP_DIRNAME / config.LOG_SUBDIRNAME
 
 
 class DiagnosticLog:

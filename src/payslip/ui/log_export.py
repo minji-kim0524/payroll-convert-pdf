@@ -5,9 +5,10 @@
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 
 from payslip.core.diagnostics import current_log, export_filename
+from payslip.ui.dialogs import ask_save_path, show_saved
 
 SAVE_LOG_TEXT = "문제 기록 저장…"
 SAVE_LOG_HINT = "결과가 이상하면 문제 기록을 저장해 담당 개발자에게 보내 주세요."
@@ -23,18 +24,13 @@ def _initial_dir() -> Path:
 
 def save_log(parent: tk.Misc) -> Path | None:
     """저장할 곳을 물어 기록을 저장한다. 저장한 경로, 취소했거나 실패하면 None."""
-    selected = filedialog.asksaveasfilename(
-        parent=parent,
-        title=SAVE_LOG_TEXT,
-        initialdir=_initial_dir(),
-        initialfile=export_filename(),
-        defaultextension=".txt",
-        filetypes=[("텍스트 파일", "*.txt")],
+    selected = ask_save_path(
+        parent, SAVE_LOG_TEXT, _initial_dir(), export_filename(), ("텍스트 파일", ".txt")
     )
-    if not selected:
+    if selected is None:
         return None
     try:
-        destination = current_log().save_copy(Path(selected))
+        destination = current_log().save_copy(selected)
     except OSError:
         messagebox.showerror(
             "문제 기록을 저장하지 못했습니다",
@@ -42,11 +38,7 @@ def save_log(parent: tk.Misc) -> Path | None:
             parent=parent,
         )
         return None
-    messagebox.showinfo(
-        "저장했습니다",
-        f"{destination}\n\n이 파일을 담당 개발자에게 보내 주세요.",
-        parent=parent,
-    )
+    show_saved(parent, destination, "이 파일을 담당 개발자에게 보내 주세요.")
     return destination
 
 

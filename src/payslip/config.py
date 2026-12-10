@@ -1,5 +1,11 @@
 """프로그램 전체에서 쓰는 기본값. 상수는 이 파일에만 모은다."""
 
+# 사용자 폴더(설정·문제 기록) 아래에 만들 이 프로그램의 폴더 이름.
+APP_DIRNAME = "payslip"
+
+# 임시 폴더·파일 이름 앞부분. 남은 것을 보면 이 프로그램이 만든 것임을 알 수 있게 한다.
+TEMP_PREFIX = "payslip-"
+
 # 출력 PDF 파일명 형식. 생성은 core/naming.py만 담당한다.
 # 예: "10월 급여명세서(김민지).pdf"
 PDF_FILENAME_TEMPLATE = "{month}월 급여명세서({name}).pdf"
@@ -62,20 +68,18 @@ MACOS_FONT_CACHE_DIR = "~/Library/Caches/payslip/fontconfig"
 LIBREOFFICE_TIMEOUT_SECONDS = 120
 
 # LibreOffice 설정 폴더 이름 앞부분. 임시 폴더 안에 이 이름으로 만든다.
-LIBREOFFICE_SETTINGS_PREFIX = "payslip-libreoffice-settings-"
+LIBREOFFICE_SETTINGS_PREFIX = TEMP_PREFIX + "libreoffice-settings-"
 # 지우지 못하고 남은 설정 폴더는 이 시간(초)이 지나면 다음 실행 때 지운다.
 # 다른 창에서 지금 만들고 있는 폴더를 지우지 않도록 넉넉히 하루로 둔다.
 LIBREOFFICE_LEFTOVER_MAX_AGE_SECONDS = 24 * 60 * 60
 
-# 지난번에 고른 위치를 기억해 둘 설정 파일. 사용자 설정 폴더 아래 이 폴더 이름으로 만든다.
+# 지난번에 고른 위치를 기억해 둘 설정 파일. 사용자 설정 폴더의 APP_DIRNAME 폴더 아래에 만든다.
 # 폴더·파일 경로와 명부 위치만 넣는다. 암호·주민번호·직원 이름·급여 내용은 넣지 않는다.
-SETTINGS_DIRNAME = "payslip"
 SETTINGS_FILENAME = "settings.json"
 
 # 문제 해결용 기록(진단 기록). 실행마다 파일 하나를 만들고 최근 것만 남긴다.
 # 이름·주민번호·암호·급여·시트 이름·파일 경로·오류 메시지 글자는 넣지 않는다.
 # (단계, 개수, 걸린 시간, 오류 종류와 코드 위치만 넣는다)
-LOG_DIRNAME = "payslip"
 LOG_SUBDIRNAME = "logs"
 LOG_FILENAME_PREFIX = "payslip-"
 LOG_FILENAME_SUFFIX = ".log"
