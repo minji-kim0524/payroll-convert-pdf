@@ -313,6 +313,21 @@ def test_close_closes_workbook_without_saving_and_quits_excel(converter, excel, 
     assert excel.quit_count == 1
 
 
+def test_close_ignores_workbook_close_error_and_still_quits_excel(
+    converter, excel, tmp_path, monkeypatch
+):
+    converter.convert(tmp_path / "급여대장.xlsx", "김철수", tmp_path / "out.pdf")
+
+    def already_closed(**options):
+        raise RuntimeError("이미 닫힌 급여대장")
+
+    monkeypatch.setattr(excel.Workbooks.workbooks[0], "Close", already_closed)
+
+    converter.close()
+
+    assert excel.quit_count == 1
+
+
 def test_close_twice_quits_once(converter, excel, tmp_path):
     converter.convert(tmp_path / "급여대장.xlsx", "김철수", tmp_path / "out.pdf")
 

@@ -246,6 +246,25 @@ def test_open_selected_pdf_failure_shows_message(root, tmp_path, monkeypatch):
     assert errors == ["PDF를 열 수 없습니다"]
 
 
+def test_open_output_dir_failure_shows_message(root, tmp_path, monkeypatch):
+    errors: list[str] = []
+
+    def fail(path: Path) -> None:
+        raise OSError("탐색기 없음")
+
+    monkeypatch.setattr(result_module, "open_folder", fail)
+    monkeypatch.setattr(
+        result_module.messagebox, "showerror", lambda title, *args, **kwargs: errors.append(title)
+    )
+    frame = ResultFrame(
+        root, _report_with_pdfs(tmp_path / "out"), tmp_path / "out", on_restart=lambda: None
+    )
+
+    frame.default_action()
+
+    assert errors == ["폴더를 열 수 없습니다"]
+
+
 @pytest.mark.parametrize(
     "report",
     [Report((Path("a.pdf"),), ()), Report((), (Failure("이영희", "이유"),))],
