@@ -19,6 +19,7 @@ Excel이 선택된 시트 수를 알려 주지 못할 때만, 내보낸 PDF 쪽 
 import importlib.util
 import sys
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -63,7 +64,8 @@ class ExcelConverter:
             if sheet.Visible != _XL_SHEET_VISIBLE:
                 sheet.Visible = _XL_SHEET_VISIBLE
             # 묶인 시트를 풀고 대상 시트만 선택한다. 실패하면 바로 아래 검사가 막는다.
-            _quietly(lambda: sheet.Select(True))
+            with suppress(Exception):
+                sheet.Select(True)
             selected_count = _selected_sheet_count(workbook)
             if selected_count is not None and selected_count > 1:
                 raise ConversionError(GROUPED_SHEETS_MESSAGE)  # 내보내기 전에 멈춘다
@@ -89,9 +91,11 @@ class ExcelConverter:
     def close(self) -> None:
         """열어 둔 급여대장을 저장하지 않고 닫고, 이 변환기가 띄운 Excel을 끝낸다."""
         if self._workbook is not None:
-            _quietly(lambda: self._workbook.Close(SaveChanges=False))
+            with suppress(Exception):  # 이미 닫힌 Excel을 다시 닫는 경우 등
+                self._workbook.Close(SaveChanges=False)
         if self._excel is not None:
-            _quietly(self._excel.Quit)
+            with suppress(Exception):
+                self._excel.Quit()
             if self._uses_com:
                 _end_com()
         self._workbook = None
@@ -111,7 +115,8 @@ class ExcelConverter:
         if self._excel is None:
             self._excel = self._start_excel()
         if self._workbook is not None:
-            _quietly(lambda: self._workbook.Close(SaveChanges=False))
+            with suppress(Exception):
+                self._workbook.Close(SaveChanges=False)
             self._workbook = None
         try:
             self._workbook = self._excel.Workbooks.Open(
@@ -222,11 +227,3 @@ def _end_com() -> None:
     import pythoncom
 
     pythoncom.CoUninitialize()
-
-
-def _quietly(action: Callable[[], object]) -> None:
-    """정리 중 오류는 무시한다. (이미 닫힌 Excel을 다시 닫는 경우 등)"""
-    try:
-        action()
-    except Exception:
-        pass

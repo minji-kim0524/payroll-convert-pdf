@@ -191,10 +191,7 @@ class ResultFrame(ttk.Frame):
                 parent=self,
             )
             return
-        try:
-            open_file(pdf)
-        except (OSError, subprocess.CalledProcessError):
-            messagebox.showerror("PDF를 열 수 없습니다", f"직접 열어 주세요: {pdf}", parent=self)
+        self._open_or_explain(open_file, pdf, "PDF를 열 수 없습니다")
 
     def _open_clicked_pdf(self, event: tk.Event) -> str | None:
         """두 번 누른 줄을 고르고 연다. 제목 줄이나 빈 곳을 누르면 무시한다."""
@@ -215,12 +212,14 @@ class ResultFrame(ttk.Frame):
         return "break"
 
     def _open_output_dir(self) -> None:
+        self._open_or_explain(open_folder, self._output_dir, "폴더를 열 수 없습니다")
+
+    def _open_or_explain(self, opener: Callable[[Path], None], path: Path, title: str) -> None:
+        """opener로 path를 연다. 열지 못하면 직접 열 경로를 알려 준다."""
         try:
-            open_folder(self._output_dir)
+            opener(path)
         except (OSError, subprocess.CalledProcessError):
-            messagebox.showerror(
-                "폴더를 열 수 없습니다", f"직접 열어 주세요: {self._output_dir}", parent=self
-            )
+            messagebox.showerror(title, f"직접 열어 주세요: {path}", parent=self)
 
 
 def open_folder(path: Path) -> None:
