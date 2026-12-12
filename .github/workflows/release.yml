@@ -1,0 +1,76 @@
+# v로 시작하는 태그(예: v0.2.0)를 push하면 실행 파일을 만들어 GitHub Release에 올린다.
+# 순서: 태그·CHANGELOG 확인 → 실행 파일 빌드(테스트 포함) → Release 만들기
+# 태그가 __version__과 다르거나 CHANGELOG에 그 버전 항목이 없으면 빌드하지 않고 멈춘다.
+name: 배포
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false      # 배포 중간에 끊지 않는다
+
+env:
+  PYTHONUTF8: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  notes:
+    name: 태그·CHANGELOG 확인
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: 패키지 설치
+        run: python -m pip install -e .
+
+      - name: 릴리스 설명 만들기
+        run: python scripts/release_notes.py "${{ github.ref_name }}" --output release-notes.md
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+
+  build:
+    needs: notes
+    uses: ./.github/workflows/build-exe.yml
+    with:
+      retention-days: 7
+
+  publish:
+    name: Release 만들기
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write            # Release를 만들고 파일을 올리는 데만 쓴다
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: PayslipPDF-exe
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+
+      - name: GitHub Release에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: >
+          gh release create "$TAG" PayslipPDF.exe
+          --repo "$GITHUB_REPOSITORY"
+          --title "급여명세서 PDF 만들기 $TAG"
+          --notes-file release-notes.md
+          --verify-tag
