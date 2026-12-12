@@ -146,3 +146,23 @@ python -m payslip
 - Mac에서는 LibreOffice가 쓸 글꼴 목록(약 26MB)을 `~/Library/Caches/payslip`에 두고 다음에 다시 씁니다. 글꼴 이름과 위치만 들어 있어 지워도 되고, 지우면 다음에 다시 만듭니다.
 - 파일 암호는 엑셀의 "암호로 보호"(열기 암호)만 지원합니다. 시트 보호·통합 문서 구조 보호는 PDF 변환에 영향이 없습니다.
 - 예전 형식(`.xls`)은 열 수 없습니다. Excel에서 `.xlsx`로 다시 저장해 주세요.
+
+## 배포하는 법 (개발자용)
+
+1. `src/payslip/__init__.py`의 `__version__`을 새 번호로 올립니다. (번호 규칙은 [CHANGELOG.md](CHANGELOG.md) 첫머리)
+2. CHANGELOG.md의 "다음 버전" 제목을 `## 0.2.0 — 2026-12-20`처럼 번호와 배포 날짜로 바꾸고, 그 위에 빈 "다음 버전"을 새로 둡니다.
+3. 두 변경을 main에 커밋해 push하고, Windows 확인이 통과하는지 봅니다.
+4. 같은 번호의 태그를 붙여 push합니다.
+
+```bash
+git tag v0.2.0
+```
+
+```bash
+git push origin v0.2.0
+```
+
+태그를 push하면 GitHub Actions의 "배포"가 테스트를 거쳐 실행 파일을 만들고, GitHub Releases에 `PayslipPDF.exe`와 CHANGELOG의 그 버전 내용을 올립니다.
+
+- 태그가 `__version__`과 다르거나 CHANGELOG에 그 번호의 항목이 없으면 빌드하지 않고 멈춥니다. 고친 뒤 태그를 지우고(`git push origin :v0.2.0`, `git tag -d v0.2.0`) 다시 붙입니다.
+- 서명되지 않은 실행 파일이라 받은 사람 PC에서 "Windows의 PC 보호" 창이 뜰 수 있습니다. ([실행](#windows) 참고)
