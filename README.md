@@ -152,7 +152,8 @@ python -m payslip
 1. `src/payslip/__init__.py`의 `__version__`을 새 번호로 올립니다. (번호 규칙은 [CHANGELOG.md](CHANGELOG.md) 첫머리)
 2. CHANGELOG.md의 "다음 버전" 제목을 `## 0.2.0 — 2026-12-20`처럼 번호와 배포 날짜로 바꾸고, 그 위에 빈 "다음 버전"을 새로 둡니다.
 3. 두 변경을 main에 커밋해 push하고, Windows 확인이 통과하는지 봅니다.
-4. 같은 번호의 태그를 붙여 push합니다.
+4. (미리 점검) GitHub의 Actions 탭 → **배포** → **Run workflow** 를 main에서 돌립니다. CHANGELOG 확인과 실행 파일 빌드까지 하고 Release는 만들지 않습니다. 실행 요약에서 릴리스 설명을 미리 보고, 만든 실행 파일은 Artifacts에서 받아 볼 수 있습니다.
+5. 같은 번호의 태그를 붙여 push합니다.
 
 ```bash
 git tag v0.2.0
