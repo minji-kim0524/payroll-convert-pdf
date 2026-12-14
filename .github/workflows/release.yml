@@ -1,11 +1,14 @@
 # v로 시작하는 태그(예: v0.2.0)를 push하면 실행 파일을 만들어 GitHub Release에 올린다.
 # 순서: 태그·CHANGELOG 확인 → 실행 파일 빌드(테스트 포함) → Release 만들기
 # 태그가 __version__과 다르거나 CHANGELOG에 그 버전 항목이 없으면 빌드하지 않고 멈춘다.
+# Actions 탭에서 "Run workflow"로 손으로 돌리면 미리 점검만 한다:
+# CHANGELOG 확인과 빌드까지 하고, Release는 만들지 않는다. 릴리스 설명은 실행 요약에 보인다.
 name: 배포
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,7 +37,18 @@ jobs:
         run: python -m pip install -e .
 
       - name: 릴리스 설명 만들기
-        run: python scripts/release_notes.py "${{ github.ref_name }}" --output release-notes.md
+        env:
+          # 태그로 돌 때만 태그를 넘긴다. 브랜치에서 손으로 돌리면 태그 확인을 건너뛴다.
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python scripts/release_notes.py ${TAG:+"$TAG"} --output release-notes.md
+
+      - name: 릴리스 설명을 실행 요약에 올리기
+        run: |
+          {
+            echo "### 릴리스 설명 미리보기"
+            echo
+            cat release-notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -51,6 +65,7 @@ jobs:
   publish:
     name: Release 만들기
     needs: build
+    if: ${{ github.event_name == 'push' }}   # 손으로 돌린 미리 점검은 올리지 않는다
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

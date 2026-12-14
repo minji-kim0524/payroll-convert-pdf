@@ -3,7 +3,11 @@
 태그(v0.2.0)가 __version__(0.2.0)과 다르거나, CHANGELOG.md에 `## 0.2.0 — 날짜` 항목이
 없거나 비어 있으면 실패로 끝낸다. 그래서 버전을 올리지 않고 태그만 붙이는 실수를 막는다.
 
+태그를 빼면 태그 확인 없이 지금 __version__의 CHANGELOG 항목만 확인한다.
+태그를 붙이기 전에 "배포"를 손으로 돌려 미리 점검할 때 쓴다.
+
 사용법: python scripts/release_notes.py v0.2.0 --output release-notes.md
+        python scripts/release_notes.py --output release-notes.md   (미리 점검)
 """
 
 import argparse
@@ -52,19 +56,22 @@ def release_notes(changelog: str, version: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", help="배포 태그 (예: v0.2.0)")
+    parser.add_argument("tag", nargs="?", help="배포 태그 (예: v0.2.0). 빼면 미리 점검")
     parser.add_argument("--changelog", type=Path, default=CHANGELOG)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
+    tag = args.tag or f"v{__version__}"
     try:
-        check_tag(args.tag, __version__)
+        if args.tag is not None:
+            check_tag(args.tag, __version__)
         notes = release_notes(args.changelog.read_text(encoding="utf-8"), __version__)
     except ReleaseError as error:
         print(f"[오류] {error}", file=sys.stderr)
         return 1
     args.output.write_text(notes, encoding="utf-8")
-    print(f"{args.tag} 릴리스 설명을 {args.output}에 썼습니다.")
+    note = "" if args.tag is not None else " (태그 없이 미리 점검)"
+    print(f"{tag} 릴리스 설명을 {args.output}에 썼습니다.{note}")
     return 0
 
 
