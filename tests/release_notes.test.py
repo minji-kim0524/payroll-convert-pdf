@@ -107,3 +107,37 @@ def test_main_wrong_tag_fails_without_writing(script, tmp_path, monkeypatch, cap
     assert script.main() == 1
     assert not output.exists()
     assert "[오류]" in capsys.readouterr().err
+
+
+def test_main_without_tag_checks_only_changelog(script, tmp_path, monkeypatch, capsys):
+    """미리 점검: 태그 없이 돌리면 지금 버전의 CHANGELOG 항목만 확인해 설명을 쓴다."""
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(CHANGELOG.replace("0.2.0", __version__), encoding="utf-8")
+    output = tmp_path / "notes.md"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["release_notes.py", "--changelog", str(changelog), "--output", str(output)],
+    )
+
+    assert script.main() == 0
+    assert "- 새 기능" in output.read_text(encoding="utf-8")
+    assert "미리 점검" in capsys.readouterr().out
+
+
+def test_main_without_tag_fails_when_version_not_in_changelog(
+    script, tmp_path, monkeypatch, capsys
+):
+    """미리 점검에서도 버전을 올렸는데 '다음 버전'에 번호를 안 붙였으면 실패한다."""
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("# 변경 기록\n\n## 다음 버전\n\n- 새 기능\n", encoding="utf-8")
+    output = tmp_path / "notes.md"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["release_notes.py", "--changelog", str(changelog), "--output", str(output)],
+    )
+
+    assert script.main() == 1
+    assert not output.exists()
+    assert "'다음 버전'을 이 번호와 배포 날짜로" in capsys.readouterr().err
