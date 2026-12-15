@@ -31,7 +31,7 @@ LibreOffice는 기본 위치(`/Applications/LibreOffice.app`, `C:\Program Files\
 
 ### Windows
 
-`PayslipPDF.exe` 하나를 받아 더블클릭합니다. 설치 과정은 없습니다.
+[Releases](https://github.com/minji-kim0524/payroll-convert-pdf/releases/latest)에서 `PayslipPDF.exe` 하나를 받아 더블클릭합니다. 설치 과정은 없습니다.
 
 - 남색 바탕에 자물쇠 달린 명세서 그림이 이 프로그램의 아이콘입니다. 오른쪽 클릭 → **속성** → **자세히** 에서 버전을 볼 수 있습니다.
 
