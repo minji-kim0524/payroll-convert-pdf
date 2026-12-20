@@ -48,6 +48,15 @@ def format_problem_lines(preview: Preview) -> list[str]:
     return lines
 
 
+def format_period_note(pay_year: int | None, pay_period: int | None, shown_year: int) -> str:
+    """귀속연월 옆 안내. 파일명에서 연도·월을 찾지 못했을 때만 보인다. shown_year는 채워 둔 연도."""
+    if pay_period is None:
+        return "파일명에서 귀속월을 찾지 못했습니다. 연도와 월을 확인해 주세요."
+    if pay_year is None:
+        return f"파일명에 연도가 없어 {shown_year}년으로 채웠습니다. 맞는지 확인해 주세요."
+    return ""
+
+
 def format_employee_line(employee: MatchedEmployee) -> str:
     """'만들 직원' 목록의 한 줄. 동명이인은 파일명에 들어갈 이름을 함께 보여 준다."""
     if employee.needs_phone_suffix:
@@ -105,6 +114,26 @@ def format_time_left(seconds: float) -> str:
     return f"약 {hours}시간 {minutes}분 남았습니다."
 
 
+def format_existing_question(existing_count: int) -> str:
+    """이미 만들어진 PDF가 있을 때, 새로 만들지 묻는 문구."""
+    return (
+        f"이미 만들어진 PDF 파일이 {existing_count}개 있습니다.\n"
+        "기존 파일도 초기화 후 새로 만드시겠습니까?"
+    )
+
+
+def format_existing_choices(existing_count: int, new_count: int) -> tuple[str, str]:
+    """(기존 파일 유지, 새로 만들기)를 고르면 어떻게 되는지 설명하는 문장."""
+    if new_count:
+        keep = f"이미 있는 {existing_count}명은 건너뛰고, 나머지 {new_count}명만 만듭니다."
+    else:
+        keep = "고른 직원이 모두 이미 있어 새로 만들지 않습니다."
+    replace = (
+        f"{existing_count}명의 기존 PDF를 지우고 새 PDF로 바꿉니다. 지운 파일은 되돌릴 수 없습니다."
+    )
+    return keep, replace
+
+
 STOPPING_TEXT = "지금 만드는 직원까지 마치고 멈춥니다…"
 
 
@@ -117,4 +146,6 @@ def format_report_summary(report: Report) -> str:
         summary += f"  {failed}명은 만들지 못했습니다."
     if not_started:
         summary += f"  멈춰서 {not_started}명은 만들지 않았습니다."
+    if report.kept_count:
+        summary += f"  이미 있던 {report.kept_count}명은 건너뛰었습니다."
     return summary

@@ -11,8 +11,8 @@ TEMP_PREFIX = "payslip-"
 PDF_FILENAME_TEMPLATE = "{month}월 급여명세서({name}).pdf"
 
 # 결과 PDF를 모아 둘 폴더 이름. 담당자가 고른 위치 아래에 만든다.
-# 예: "10월 급여명세서"
-OUTPUT_DIRNAME_TEMPLATE = "{month}월 급여명세서"
+# 연도를 넣어 다음 해 같은 달과 폴더가 겹치지 않게 한다. 예: "2026년 10월 급여명세서"
+OUTPUT_DIRNAME_TEMPLATE = "{year}년 {month}월 급여명세서"
 
 # 결과 압축 파일 안에 넣을 생성 결과 목록(엑셀)의 이름과 칸 제목.
 RESULT_LIST_FILENAME = "생성 결과.xlsx"

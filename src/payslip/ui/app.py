@@ -17,7 +17,7 @@ from payslip import __version__
 from payslip.converters import get_converter
 from payslip.converters.base import PdfConverter
 from payslip.core import diagnostics
-from payslip.core.pipeline import Preview, Report, build_preview, run_generation
+from payslip.core.pipeline import Report, build_preview, run_generation
 from payslip.core.roster import MatchedEmployee, RosterFormatError
 from payslip.core.settings import (
     LastSettings,
@@ -76,9 +76,10 @@ class App:
         self._current: ttk.Frame | None = None
         self._progress_frame: ProgressFrame | None = None
         self._is_generating = False
-        # '실패한 직원만 다시 만들기'에 쓴다: 마지막으로 고른 파일, 마지막 생성의 귀속월·결과 폴더
+        # '실패한 직원만 다시 만들기'에 쓴다: 마지막으로 고른 파일,
+        # 마지막 생성의 귀속연도·귀속월·결과 폴더
         self._last_selection: FileSelection | None = None
-        self._last_run: tuple[int, Path] | None = None
+        self._last_run: tuple[int | None, int, Path] | None = None
 
         root.title(WINDOW_TITLE)
         self._window_icons = _set_window_icon(root)
@@ -246,10 +247,11 @@ class App:
         selected_sheets: Collection[str] | None = None,
         pay_period: int | None = None,
         base_dir: Path | None = None,
+        pay_year: int | None = None,
     ) -> None:
         """파일을 읽어 미리보기 화면을 띄운다. 읽지 못하면 안내만 하고 지금 화면에 머문다.
 
-        selected_sheets·pay_period·base_dir는 PreviewFrame에 그대로 넘긴다.
+        selected_sheets·pay_year·pay_period·base_dir는 PreviewFrame에 그대로 넘긴다.
         """
         try:
             preview = build_preview(
@@ -292,17 +294,25 @@ class App:
                 pay_period=pay_period,
                 base_dir=base_dir,
                 remembered_base_dir=remembered_base_dir,
+                pay_year=pay_year,
             ),
             step=1,
         )
 
     # ③ 생성 (백그라운드)
     def start_generate(
-        self, employees: list[MatchedEmployee], pay_period: int, output_dir: Path
+        self,
+        employees: list[MatchedEmployee],
+        pay_period: int,
+        output_dir: Path,
+        replace_sheets: Collection[str] = (),
+        kept_count: int = 0,
     ) -> None:
-        preview = self._current_preview()
+        """replace_sheets의 직원은 기존 PDF를 새로 만든다. kept_count는 건너뛴 직원 수다."""
+        frame = self._current_preview_frame()
+        preview = frame.preview
         self._is_generating = True
-        self._last_run = (pay_period, output_dir)
+        self._last_run = (frame.pay_year, pay_period, output_dir)
         self._remember(output_base_dir=output_dir.parent)
         stop_requested = threading.Event()  # 생성마다 새로 만들어, 지난번 멈춤이 남지 않게 한다
         self._progress_frame = ProgressFrame(
@@ -322,21 +332,23 @@ class App:
                     self._converter_factory,
                     on_progress=lambda *args: self._events.put(("progress", *args)),
                     should_stop=stop_requested.is_set,
+                    replace_sheets=replace_sheets,
                 )
             except Exception as error:  # 화면이 멈추지 않도록 모든 오류를 화면 스레드로 넘긴다
                 diagnostics.note_error("생성 중단", error)
                 self._events.put(("error", type(error).__name__))
             else:
+                report = replace(report, kept_count=kept_count)
                 self._events.put(("done", report, output_dir))
 
         # daemon이 아닌 스레드라, 프로그램이 끝나려 해도 정리(finally)까지 마친 뒤에 끝난다.
         threading.Thread(target=work).start()
         self.root.after(QUEUE_POLL_MS, self._poll_events)
 
-    def _current_preview(self) -> Preview:
+    def _current_preview_frame(self) -> PreviewFrame:
         if not isinstance(self._current, PreviewFrame):
             raise RuntimeError("미리보기 화면에서만 생성을 시작할 수 있습니다.")
-        return self._current.preview
+        return self._current
 
     def _poll_events(self) -> None:
         while True:
@@ -380,17 +392,18 @@ class App:
         """같은 파일을 다시 읽어, 만들지 못한 직원만 골라 둔 미리보기를 띄운다.
 
         담당자가 급여대장·명부를 고친 뒤 누르므로 파일은 처음부터 다시 읽는다.
-        귀속월과 결과 폴더는 지난번 값을 이어 쓴다.
+        귀속연월과 결과 폴더는 지난번 값을 이어 쓴다.
         """
         if self._last_selection is None or self._last_run is None:
             self.show_file_select()
             return
-        pay_period, output_dir = self._last_run
+        pay_year, pay_period, output_dir = self._last_run
         self.show_preview(
             self._last_selection,
             selected_sheets={failure.sheet_name for failure in report.failed},
             pay_period=pay_period,
             base_dir=output_dir.parent,
+            pay_year=pay_year,
         )
 
 

@@ -6,16 +6,19 @@
 
 import tkinter as tk
 from collections.abc import Callable, Collection
+from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from payslip.core.naming import make_output_dirname
-from payslip.core.period import parse_pay_period
-from payslip.core.pipeline import Preview
+from payslip.core.period import latest_pay_year, parse_pay_period, parse_pay_year
+from payslip.core.pipeline import Preview, find_existing_payslips
 from payslip.core.roster import MatchedEmployee, with_phone_suffix
 from payslip.ui.dpi import scaled
+from payslip.ui.existing import ExistingChoice, ask_existing_payslips
 from payslip.ui.messages import (
     format_employee_line,
+    format_period_note,
     format_phone_prompt,
     format_preview_summary,
     format_problem_lines,
@@ -34,8 +37,11 @@ RETRY_NOTE = "지난번에 만들지 못한 직원만 골라 두었습니다. �
 NO_PROBLEM_TEXT = "없습니다. 모든 직원이 명부와 맞습니다."
 REMEMBERED_BASE_DIR_NOTE = "지난번에 저장한 위치입니다. 다르면 '바꾸기…'를 눌러 주세요."
 
-# 생성 시작에 넘길 값: (만들 직원 목록, 귀속월, 결과 폴더)
-GenerateHandler = Callable[[list[MatchedEmployee], int, Path], None]
+NOTHING_TO_MAKE_TEXT = "고른 직원의 PDF가 모두 이미 있어 새로 만들지 않았습니다."
+
+# 생성 시작에 넘길 값:
+# (만들 직원 목록, 귀속월, 결과 폴더, 기존 PDF를 새로 만들 시트 이름, 건너뛴 직원 수)
+GenerateHandler = Callable[[list[MatchedEmployee], int, Path, frozenset[str], int], None]
 
 
 class PreviewFrame(ttk.Frame):
@@ -51,10 +57,11 @@ class PreviewFrame(ttk.Frame):
         pay_period: int | None = None,
         base_dir: Path | None = None,
         remembered_base_dir: Path | None = None,
+        pay_year: int | None = None,
     ) -> None:
         """selected_sheets를 주면 그 시트의 직원만 골라 둔다. 주지 않으면 모두 골라 둔다.
 
-        pay_period·base_dir를 주면 파일명에서 추정한 귀속월·급여대장 폴더 대신 그 값을 쓴다.
+        pay_year·pay_period·base_dir를 주면 파일명에서 추정한 귀속연월·급여대장 폴더 대신 쓴다.
         base_dir가 없고 remembered_base_dir(지난번 저장 위치)가 있으면 그 위치를 쓰고 알려 준다.
         """
         super().__init__(master, padding=SCREEN_PADDING)
@@ -66,7 +73,11 @@ class PreviewFrame(ttk.Frame):
         self._base_dir = base_dir or remembered_base_dir or preview.workbook_path.parent
 
         guessed = pay_period or preview.pay_period
+        guessed_year = pay_year or preview.pay_year
+        shown_year = guessed_year or latest_pay_year(guessed, date.today())
+        self._pay_year_text = tk.StringVar(value=str(shown_year))
         self._pay_period_text = tk.StringVar(value=str(guessed) if guessed else "")
+        self._period_note = format_period_note(guessed_year, guessed, shown_year)
         self._output_text = tk.StringVar()
         self._selected_text = tk.StringVar()
         self._base_dir_note = tk.StringVar()
@@ -147,24 +158,28 @@ class PreviewFrame(ttk.Frame):
         _add_scrollbar(problem_box, problem_text)
 
         options = ttk.Frame(self)
-        ttk.Label(options, text="귀속월").grid(row=0, column=0, sticky="w")
-        period_spinbox = ttk.Spinbox(
-            options,
-            from_=1,
-            to=12,
-            width=4,
-            textvariable=self._pay_period_text,
-            command=self._refresh_output_text,
-        )
-        period_spinbox.grid(row=0, column=1, sticky="w", padx=(8, 4))
-        period_spinbox.bind("<KeyRelease>", lambda _event: self._refresh_output_text())
-        ttk.Label(options, text="월").grid(row=0, column=2, sticky="w")
-        if guessed is None:
+        ttk.Label(options, text="귀속연월").grid(row=0, column=0, sticky="w")
+        period_row = ttk.Frame(options)
+        period_row.grid(row=0, column=1, columnspan=4, sticky="w", padx=(8, 0))
+        for variable, first, last, width, unit in (
+            (self._pay_year_text, 2000, 2099, 6, "년"),
+            (self._pay_period_text, 1, 12, 4, "월"),
+        ):
+            spinbox = ttk.Spinbox(
+                period_row,
+                from_=first,
+                to=last,
+                width=width,
+                textvariable=variable,
+                command=self._refresh_output_text,
+            )
+            spinbox.pack(side="left")
+            spinbox.bind("<KeyRelease>", lambda _event: self._refresh_output_text())
+            ttk.Label(period_row, text=unit).pack(side="left", padx=(4, 10))
+        if self._period_note:
             ttk.Label(
-                options,
-                text="파일명에서 귀속월을 찾지 못했습니다. 직접 입력해 주세요.",
-                style=KICKER,
-            ).grid(row=0, column=3, sticky="w", padx=(12, 0))
+                period_row, text=self._period_note, style=KICKER, wraplength=scaled(self, 400)
+            ).pack(side="left")
 
         ttk.Label(options, text="저장 위치").grid(row=1, column=0, sticky="w", pady=(8, 0))
         ttk.Label(
@@ -203,8 +218,18 @@ class PreviewFrame(ttk.Frame):
         return [self._employees[index].sheet_name for index in self._employee_list.curselection()]
 
     @property
+    def pay_year(self) -> int | None:
+        """지금 입력된 귀속연도. 네 자리 연도가 아니면 None."""
+        return parse_pay_year(self._pay_year_text.get())
+
+    @property
+    def period_note(self) -> str:
+        """귀속연월 옆 안내. 파일명에서 연도와 월을 모두 찾았으면 빈 글자."""
+        return self._period_note
+
+    @property
     def output_dir(self) -> Path | None:
-        """지금 귀속월·저장 위치로 정해지는 결과 폴더. 귀속월이 틀리면 None."""
+        """지금 귀속연월·저장 위치로 정해지는 결과 폴더. 귀속연월이 틀리면 None."""
         return self._output_dir()
 
     @property
@@ -236,10 +261,11 @@ class PreviewFrame(ttk.Frame):
         self._selected_text.set(f"{len(self._employees)}명 중 {selected}명 고름")
 
     def _output_dir(self) -> Path | None:
+        pay_year = self.pay_year
         pay_period = parse_pay_period(self._pay_period_text.get())
-        if pay_period is None:
+        if pay_year is None or pay_period is None:
             return None
-        return self._base_dir / make_output_dirname(pay_period)
+        return self._base_dir / make_output_dirname(pay_year, pay_period)
 
     @property
     def base_dir_note(self) -> str:
@@ -248,7 +274,7 @@ class PreviewFrame(ttk.Frame):
 
     def _refresh_output_text(self) -> None:
         output_dir = self._output_dir()
-        self._output_text.set(str(output_dir) if output_dir else "귀속월을 먼저 입력해 주세요.")
+        self._output_text.set(str(output_dir) if output_dir else "귀속연월을 먼저 입력해 주세요.")
         is_remembered = self._remembered_base_dir is not None
         is_remembered = is_remembered and self._base_dir == self._remembered_base_dir
         self._base_dir_note.set(REMEMBERED_BASE_DIR_NOTE if is_remembered else "")
@@ -266,7 +292,9 @@ class PreviewFrame(ttk.Frame):
         output_dir = self._output_dir()
         if pay_period is None or output_dir is None:
             messagebox.showwarning(
-                "귀속월 확인", "귀속월을 1~12 사이 숫자로 입력해 주세요.", parent=self
+                "귀속연월 확인",
+                "연도는 2026처럼 네 자리로, 월은 1~12 사이 숫자로 입력해 주세요.",
+                parent=self,
             )
             return
         selected = [self._employees[index] for index in self._employee_list.curselection()]
@@ -284,7 +312,19 @@ class PreviewFrame(ttk.Frame):
         employees = self._ask_phone_suffixes(selected)
         if employees is None:
             return
-        self._on_generate(employees, pay_period, output_dir)
+        # 휴대폰번호까지 받아야 파일 이름이 정해지므로, 이미 있는지는 마지막에 확인한다.
+        existing = frozenset(find_existing_payslips(employees, pay_period, output_dir))
+        if not existing:
+            self._on_generate(employees, pay_period, output_dir, frozenset(), 0)
+            return
+        remaining = [e for e in employees if e.sheet_name not in existing]
+        choice = ask_existing_payslips(self, len(existing), len(remaining))
+        if choice is ExistingChoice.REPLACE:
+            self._on_generate(employees, pay_period, output_dir, existing, 0)
+        elif choice is ExistingChoice.KEEP and remaining:
+            self._on_generate(remaining, pay_period, output_dir, frozenset(), len(existing))
+        elif choice is ExistingChoice.KEEP:
+            messagebox.showinfo("기존 파일 유지", NOTHING_TO_MAKE_TEXT, parent=self)
 
     def _ask_phone_suffixes(self, employees: list[MatchedEmployee]) -> list[MatchedEmployee] | None:
         """휴대폰번호가 필요한 동명이인에게 번호를 입력받는다. 취소하면 None.

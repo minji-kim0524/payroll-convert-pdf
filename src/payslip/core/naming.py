@@ -1,7 +1,7 @@
 """출력 PDF 파일명을 만든다. 형식은 config.PDF_FILENAME_TEMPLATE을 따른다."""
 
 from payslip import config
-from payslip.core.period import is_pay_period
+from payslip.core.period import is_pay_period, is_pay_year
 
 _FORBIDDEN = frozenset(config.FORBIDDEN_FILENAME_CHARS)
 
@@ -38,10 +38,12 @@ def clean_filename_part(text: str) -> str:
     return kept.strip().rstrip(".").strip()
 
 
-def make_output_dirname(pay_period: int) -> str:
-    """결과 PDF를 모아 둘 폴더 이름을 만든다. 예: 10 → '10월 급여명세서'."""
+def make_output_dirname(pay_year: int, pay_period: int) -> str:
+    """결과 PDF를 모아 둘 폴더 이름을 만든다. 예: (2026, 10) → '2026년 10월 급여명세서'."""
+    if not is_pay_year(pay_year):
+        raise ValueError(f"귀속연도는 네 자리 연도여야 합니다: {pay_year}")
     _check_pay_period(pay_period)
-    return config.OUTPUT_DIRNAME_TEMPLATE.format(month=pay_period)
+    return config.OUTPUT_DIRNAME_TEMPLATE.format(year=pay_year, month=pay_period)
 
 
 def _check_pay_period(pay_period: int) -> None:

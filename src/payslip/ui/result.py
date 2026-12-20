@@ -145,7 +145,7 @@ class ResultFrame(ttk.Frame):
 
     @property
     def default_archive_name(self) -> str:
-        """저장 창에 미리 넣어 둘 이름. 예: '10월 급여명세서.zip'"""
+        """저장 창에 미리 넣어 둘 이름. 예: '2026년 10월 급여명세서.zip'"""
         return f"{self._output_dir.name}.zip"
 
     def save_archive(self) -> None:
