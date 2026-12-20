@@ -10,6 +10,8 @@ from payslip.core.workbook import SheetSelection
 from payslip.ui.messages import (
     estimate_seconds_left,
     format_employee_line,
+    format_existing_choices,
+    format_existing_question,
     format_phone_prompt,
     format_preview_summary,
     format_problem_lines,
@@ -33,6 +35,7 @@ def make_preview(
             tuple(invalid),
         ),
         pay_period=10,
+        pay_year=2026,
     )
 
 
@@ -208,3 +211,17 @@ def test_estimate_seconds_left_finished_is_none():
 )
 def test_format_time_left_rounds_up_to_minutes(seconds, text):
     assert format_time_left(seconds) == text
+
+
+def test_format_report_summary_counts_kept_files():
+    summary = format_report_summary(Report((Path("a.pdf"),), (), kept_count=3))
+
+    assert summary == "1명의 급여명세서를 만들었습니다.  이미 있던 3명은 건너뛰었습니다."
+
+
+def test_format_existing_question_and_choices():
+    assert "PDF 파일이 3개 있습니다" in format_existing_question(3)
+    keep, replace = format_existing_choices(3, 2)
+    assert "나머지 2명만" in keep
+    assert "되돌릴 수 없습니다" in replace
+    assert "새로 만들지 않습니다" in format_existing_choices(3, 0)[0]

@@ -16,7 +16,13 @@ from pypdf import PasswordType, PdfReader, PdfWriter
 
 from payslip.converters.base import ConversionError
 from payslip.core import pipeline
-from payslip.core.pipeline import build_preview, generate_payslips, run_generation
+from payslip.core.encrypt import EncryptionCheckError
+from payslip.core.pipeline import (
+    build_preview,
+    find_existing_payslips,
+    generate_payslips,
+    run_generation,
+)
 from payslip.core.roster import MatchedEmployee
 
 
@@ -401,3 +407,102 @@ def test_run_generation_passes_stop_check_and_closes_converter(tmp_path):
 
     assert report.stopped
     assert converter.closed
+
+
+# ── 이미 만들어진 PDF ────────────────────────────
+
+
+def _make_old_pdf(output_dir: Path, name: str = "김철수") -> Path:
+    output_dir.mkdir(exist_ok=True)
+    old = output_dir / f"10월 급여명세서({name}).pdf"
+    old.write_bytes(b"old")
+    return old
+
+
+def test_find_existing_payslips_returns_only_employees_with_pdf(tmp_path):
+    _make_old_pdf(tmp_path)
+    needs_phone = MatchedEmployee("김민지", "0000009", name="김민지", needs_phone_suffix=True)
+
+    assert find_existing_payslips([*EMPLOYEES, needs_phone], 10, tmp_path) == ("김철수",)
+    assert find_existing_payslips(EMPLOYEES, 9, tmp_path) == ()
+    assert find_existing_payslips(EMPLOYEES, 10, tmp_path / "없는 폴더") == ()
+
+
+def test_generate_payslips_replaces_only_confirmed_sheets(tmp_path):
+    output_dir = tmp_path / "out"
+    kim, lee = _make_old_pdf(output_dir), _make_old_pdf(output_dir, "이영희")
+
+    report = generate_payslips(
+        tmp_path / "x.xlsx", EMPLOYEES, 10, output_dir, FakeConverter(), replace_sheets={"김철수"}
+    )
+
+    assert report.succeeded == (kim,)
+    assert PdfReader(kim).decrypt(EMPLOYEES[0].password) == PasswordType.USER_PASSWORD
+    assert [failure.sheet_name for failure in report.failed] == ["이영희"]
+    assert lee.read_bytes() == b"old"
+    assert sorted(output_dir.iterdir()) == sorted([kim, lee])  # 임시 폴더가 남지 않는다
+
+
+@pytest.mark.parametrize("problem", ["변환", "암호 확인", "바꾸기"])
+def test_generate_payslips_replace_failure_keeps_old_pdf(tmp_path, monkeypatch, problem):
+    output_dir = tmp_path / "out"
+    old = _make_old_pdf(output_dir)
+    converter = FakeConverter(fail_on={"김철수"} if problem == "변환" else None)
+
+    def fail_check(*args):
+        raise EncryptionCheckError("확인 실패")
+
+    def fail_replace(*args):
+        raise PermissionError("열려 있음")
+
+    if problem == "암호 확인":
+        monkeypatch.setattr(pipeline, "verify_encrypted_pdf", fail_check)
+    elif problem == "바꾸기":
+        monkeypatch.setattr(pipeline.os, "replace", fail_replace)
+
+    report = generate_payslips(
+        tmp_path / "x.xlsx", EMPLOYEES[:1], 10, output_dir, converter, replace_sheets={"김철수"}
+    )
+
+    assert "기존 파일은 그대로 두었습니다" in report.failed[0].reason
+    if problem == "바꾸기":
+        assert "열려 있으면 닫고" in report.failed[0].reason
+    assert list(output_dir.iterdir()) == [old]
+    assert old.read_bytes() == b"old"
+
+
+def test_generate_payslips_stop_keeps_old_pdf_of_remaining(tmp_path):
+    output_dir = tmp_path / "out"
+    old = _make_old_pdf(output_dir)
+
+    generate_payslips(
+        tmp_path / "x.xlsx",
+        EMPLOYEES,
+        10,
+        output_dir,
+        FakeConverter(),
+        should_stop=lambda: True,
+        replace_sheets={"김철수"},
+    )
+
+    assert old.read_bytes() == b"old"
+
+
+def test_generate_payslips_replace_does_not_touch_file_made_in_same_run(tmp_path):
+    """이름이 같아지는 두 시트를 새로 만들어도, 앞 직원의 새 PDF를 뒤 직원이 지우지 않는다."""
+    output_dir = tmp_path / "out"
+    old = _make_old_pdf(output_dir)
+    employees = [MatchedEmployee("김철수", "0000001"), MatchedEmployee("김철수.", "0000002")]
+
+    report = generate_payslips(
+        tmp_path / "x.xlsx",
+        employees,
+        10,
+        output_dir,
+        FakeConverter(),
+        replace_sheets={"김철수", "김철수."},
+    )
+
+    assert report.succeeded_sheet_names == ("김철수",)
+    assert "이미 있습니다" in report.failed[0].reason
+    assert PdfReader(old).decrypt("0000001") == PasswordType.USER_PASSWORD

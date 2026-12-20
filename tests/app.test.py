@@ -102,7 +102,7 @@ def test_app_full_flow_creates_payslips_and_shows_result(root, tmp_path):
     workbook = create_payroll_workbook(
         tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
     )
-    output_dir = tmp_path / "10월 급여명세서"
+    output_dir = tmp_path / "2026년 10월 급여명세서"
     app = App(root, converter_factory=BlankPdfConverter)
 
     app.show_preview(FileSelection(workbook, workbook, "직원명부"))
@@ -118,7 +118,7 @@ def test_app_full_flow_creates_payslips_and_shows_result(root, tmp_path):
 def test_app_encrypted_workbook_converts_from_deleted_temp_copy(root, tmp_path):
     plain = create_payroll_workbook(tmp_path / "원본.xlsx", roster_rows=fake_roster_rows())
     workbook = encrypt_workbook(plain, tmp_path / "2026년 10월 급여대장.xlsx")
-    output_dir = tmp_path / "10월 급여명세서"
+    output_dir = tmp_path / "2026년 10월 급여명세서"
     app = App(root, converter_factory=BlankPdfConverter)
 
     app.show_preview(
@@ -166,7 +166,7 @@ def test_app_retry_failed_preselects_failed_employees_and_keeps_output_dir(root,
     workbook = create_payroll_workbook(
         tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
     )
-    output_dir = tmp_path / "다른 위치" / "9월 급여명세서"
+    output_dir = tmp_path / "다른 위치" / "2026년 9월 급여명세서"
     BlankPdfConverter.created.clear()
     app = App(root, converter_factory=FailOnceConverter)
 
@@ -208,7 +208,9 @@ def test_app_stop_finishes_current_employee_then_resume_makes_the_rest(root, tmp
     workbook = create_payroll_workbook(
         tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
     )
-    output_dir = tmp_path / "10월 급여명세서"  # 이어서 만들 때 귀속월로 같은 폴더를 다시 만든다
+    output_dir = (
+        tmp_path / "2026년 10월 급여명세서"
+    )  # 이어서 만들 때 귀속월로 같은 폴더를 다시 만든다
     WaitingConverter.started.clear()
     WaitingConverter.release.clear()
     app = App(root, converter_factory=WaitingConverter)
@@ -279,7 +281,9 @@ def test_app_saves_locations_and_next_run_prefills_them(root, tmp_path):
             roster_password=FAKE_FILE_PASSWORD,
         )
     )
-    app.start_generate([MatchedEmployee("김철수", "0000001")], 10, output_base / "10월 급여명세서")
+    app.start_generate(
+        [MatchedEmployee("김철수", "0000001")], 10, output_base / "2026년 10월 급여명세서"
+    )
     wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
 
     saved = settings_path.read_text(encoding="utf-8")
@@ -303,7 +307,7 @@ def test_app_saves_locations_and_next_run_prefills_them(root, tmp_path):
             roster_password=FAKE_FILE_PASSWORD,
         )
     )
-    assert again.current_frame.output_dir == output_base / "10월 급여명세서"
+    assert again.current_frame.output_dir == output_base / "2026년 10월 급여명세서"
 
 
 def test_app_separate_roster_remembered_and_inside_sheet_kept(root, tmp_path):
@@ -345,7 +349,7 @@ def test_app_remembered_output_dir_that_vanished_falls_back_to_workbook_folder(r
 
     app.show_preview(FileSelection(workbook, workbook, "직원명부"))
 
-    assert app.current_frame.output_dir == tmp_path / "10월 급여명세서"
+    assert app.current_frame.output_dir == tmp_path / "2026년 10월 급여명세서"
     assert app.current_frame.base_dir_note == ""
 
 
@@ -385,3 +389,47 @@ def test_unexpected_ui_error_is_logged_and_offers_log(root, tmp_path, monkeypatc
     assert "화면 처리 중 오류: KeyError" in log.text()
     assert "김철수" not in log.text()
     assert "화면: 파일 선택" in log.text()
+
+
+@pytest.mark.parametrize("is_replacing", [True, False])
+def test_app_same_month_again_replaces_or_keeps_existing(root, tmp_path, monkeypatch, is_replacing):
+    from payslip.ui import preview as preview_module
+    from payslip.ui.existing import ExistingChoice
+
+    workbook = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
+    )
+    output_dir = tmp_path / "2026년 10월 급여명세서"
+    output_dir.mkdir()
+    old = output_dir / "10월 급여명세서(김철수).pdf"
+    old.write_bytes(b"old")
+    choice = ExistingChoice.REPLACE if is_replacing else ExistingChoice.KEEP
+    monkeypatch.setattr(preview_module, "ask_existing_payslips", lambda *args: choice)
+    app = App(root, converter_factory=BlankPdfConverter)
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+
+    app.current_frame.default_action()
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+
+    report = app.current_frame.report
+    assert report.failed == ()
+    assert len(report.succeeded) == (3 if is_replacing else 2)
+    assert report.kept_count == (0 if is_replacing else 1)
+    assert (old.read_bytes() == b"old") is not is_replacing
+
+
+def test_app_retry_keeps_corrected_year(root, tmp_path):
+    """담당자가 고친 연도를 '실패한 직원만 다시 만들기'에서도 이어 쓴다."""
+    workbook = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
+    )
+    BlankPdfConverter.created.clear()
+    app = App(root, converter_factory=FailOnceConverter)
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+    app.current_frame._pay_year_text.set("2025")
+    app.current_frame.default_action()
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+
+    app.retry_failed(app.current_frame.report)
+
+    assert app.current_frame.output_dir == tmp_path / "2025년 10월 급여명세서"

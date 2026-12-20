@@ -165,7 +165,8 @@ def test_tab_order_on_preview_follows_screen(root, app, workbook):
         "Listbox",
         "모두 고르기",
         "모두 빼기",
-        "TSpinbox",
+        "TSpinbox",  # 연도
+        "TSpinbox",  # 월
         "바꾸기…",
         "‹ 이전",
         "PDF 만들기",
@@ -211,6 +212,7 @@ def _fake_preview():
         sheets=SheetSelection((employee.sheet_name,), ()),
         roster_match=RosterMatch((employee,), (), (), ()),
         pay_period=10,
+        pay_year=2026,
     )
 
 

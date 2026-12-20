@@ -12,6 +12,7 @@ from payslip.core.pipeline import Preview
 from payslip.core.roster import MatchedEmployee, RosterMatch
 from payslip.core.workbook import SheetSelection
 from payslip.ui import preview as preview_module
+from payslip.ui.existing import ExistingChoice
 from payslip.ui.preview import PreviewFrame
 
 KIM_1 = MatchedEmployee("김민지", "0000001", name="김민지", needs_phone_suffix=True)
@@ -50,6 +51,7 @@ def _make_frame(root, employees, received, **options) -> PreviewFrame:
         sheets=SheetSelection(tuple(e.sheet_name for e in employees), ()),
         roster_match=RosterMatch(tuple(employees), (), (), ()),
         pay_period=10,
+        pay_year=2026,
     )
     return PreviewFrame(
         root,
@@ -141,7 +143,7 @@ def test_no_selected_sheets_preselects_everyone(root):
 def test_pay_period_and_base_dir_override_defaults(root, tmp_path):
     frame = _make_frame(root, [LEE], [], pay_period=9, base_dir=tmp_path)
 
-    assert frame.output_dir == tmp_path / "9월 급여명세서"
+    assert frame.output_dir == tmp_path / "2026년 9월 급여명세서"
 
 
 # ── 고른 직원 수·한꺼번에 고르기 ─────────────────
@@ -171,7 +173,7 @@ def test_clear_all_then_select_all(root):
 def test_remembered_base_dir_used_and_noted(root, tmp_path):
     frame = _make_frame(root, [LEE], [], remembered_base_dir=tmp_path)
 
-    assert frame.output_dir == tmp_path / "10월 급여명세서"
+    assert frame.output_dir == tmp_path / "2026년 10월 급여명세서"
     assert frame.base_dir_note == preview_module.REMEMBERED_BASE_DIR_NOTE
 
 
@@ -180,7 +182,7 @@ def test_retry_base_dir_wins_over_remembered_without_note(root, tmp_path):
         root, [LEE], [], base_dir=tmp_path / "지난 결과", remembered_base_dir=tmp_path
     )
 
-    assert frame.output_dir == tmp_path / "지난 결과" / "10월 급여명세서"
+    assert frame.output_dir == tmp_path / "지난 결과" / "2026년 10월 급여명세서"
     assert frame.base_dir_note == ""
 
 
@@ -192,12 +194,145 @@ def test_changing_base_dir_hides_remembered_note(root, tmp_path, monkeypatch):
 
     frame._choose_base_dir()
 
-    assert frame.output_dir == tmp_path / "새 위치" / "10월 급여명세서"
+    assert frame.output_dir == tmp_path / "새 위치" / "2026년 10월 급여명세서"
     assert frame.base_dir_note == ""
 
 
 def test_no_remembered_base_dir_uses_workbook_folder(root):
     frame = _make_frame(root, [LEE], [])
 
-    assert frame.output_dir == Path("10월 급여명세서")
+    assert frame.output_dir == Path("2026년 10월 급여명세서")
     assert frame.base_dir_note == ""
+
+
+# ── 이미 만들어진 PDF ────────────────────────────
+
+PARK = MatchedEmployee("박민수", "0000005")
+
+
+def _start_with_existing(root, tmp_path, monkeypatch, existing_names, choice):
+    """existing_names의 PDF가 이미 있는 폴더에서 시작한다. (물은 개수들, 생성에 넘긴 값들)"""
+    output_dir = tmp_path / "2026년 10월 급여명세서"
+    output_dir.mkdir()
+    for name in existing_names:
+        (output_dir / f"10월 급여명세서({name}).pdf").write_bytes(b"old")
+    asked: list[tuple[int, int]] = []
+    generated: list[tuple] = []
+
+    def fake_ask(parent, existing_count, new_count):
+        asked.append((existing_count, new_count))
+        return choice
+
+    monkeypatch.setattr(preview_module, "ask_existing_payslips", fake_ask)
+    frame = _make_frame(root, [LEE, PARK], [], base_dir=tmp_path)
+    frame._on_generate = lambda employees, month, folder, *rest: generated.append(
+        ([e.sheet_name for e in employees], *rest)
+    )
+    frame._start()
+    return asked, generated
+
+
+def test_start_without_existing_pdf_does_not_ask(root, tmp_path, monkeypatch):
+    asked, generated = _start_with_existing(root, tmp_path, monkeypatch, [], None)
+
+    assert asked == []
+    assert generated == [(["이영희", "박민수"], frozenset(), 0)]
+
+
+def test_start_keep_existing_skips_those_employees(root, tmp_path, monkeypatch):
+    asked, generated = _start_with_existing(
+        root, tmp_path, monkeypatch, ["이영희"], ExistingChoice.KEEP
+    )
+
+    assert asked == [(1, 1)]
+    assert generated == [(["박민수"], frozenset(), 1)]
+
+
+def test_start_replace_existing_makes_everyone(root, tmp_path, monkeypatch):
+    _, generated = _start_with_existing(
+        root, tmp_path, monkeypatch, ["이영희"], ExistingChoice.REPLACE
+    )
+
+    assert generated == [(["이영희", "박민수"], frozenset({"이영희"}), 0)]
+
+
+def test_start_cancel_existing_question_does_not_generate(root, tmp_path, monkeypatch):
+    _, generated = _start_with_existing(root, tmp_path, monkeypatch, ["이영희"], None)
+
+    assert generated == []
+
+
+def test_start_keep_when_everyone_exists_explains_and_stays(root, tmp_path, monkeypatch):
+    shown: list[str] = []
+    monkeypatch.setattr(
+        preview_module.messagebox,
+        "showinfo",
+        lambda title, message, **kwargs: shown.append(message),
+    )
+
+    asked, generated = _start_with_existing(
+        root, tmp_path, monkeypatch, ["이영희", "박민수"], ExistingChoice.KEEP
+    )
+
+    assert asked == [(2, 0)]
+    assert generated == []
+    assert shown == [preview_module.NOTHING_TO_MAKE_TEXT]
+
+
+# ── 귀속연도 ─────────────────────────────────────
+
+
+def test_year_from_filename_has_no_note(root):
+    frame = _make_frame(root, [LEE], [])
+
+    assert frame.pay_year == 2026
+    assert frame.period_note == ""
+
+
+def test_year_missing_in_filename_is_filled_and_noted(root, monkeypatch):
+    monkeypatch.setattr(preview_module, "latest_pay_year", lambda month, today: 2031)
+    preview = Preview(
+        workbook_path=Path("10월 급여대장.xlsx"),
+        sheets=SheetSelection(("이영희",), ()),
+        roster_match=RosterMatch((LEE,), (), (), ()),
+        pay_period=10,
+    )
+    frame = PreviewFrame(root, preview, on_back=lambda: None, on_generate=lambda *args: None)
+
+    assert frame.output_dir == Path("2031년 10월 급여명세서")
+    assert "2031년으로 채웠습니다" in frame.period_note
+
+
+def test_changing_year_changes_output_dir(root, tmp_path):
+    frame = _make_frame(root, [LEE], [], base_dir=tmp_path)
+
+    frame._pay_year_text.set("2027")
+
+    assert frame.output_dir == tmp_path / "2027년 10월 급여명세서"
+
+
+def test_start_invalid_year_warns_and_does_not_generate(root, warnings):
+    received: list[list[MatchedEmployee]] = []
+    frame = _make_frame(root, [LEE], received)
+    frame._pay_year_text.set("26")
+
+    frame._start()
+
+    assert received == []
+    assert "네 자리" in warnings[0]
+
+
+def test_next_year_same_month_does_not_ask_about_last_year_pdf(root, tmp_path, monkeypatch):
+    """올해 10월 PDF가 있어도 다음 해 10월은 다른 폴더라 묻지도 바꾸지도 않는다."""
+    old = tmp_path / "2026년 10월 급여명세서" / "10월 급여명세서(이영희).pdf"
+    old.parent.mkdir()
+    old.write_bytes(b"old")
+    asked: list[tuple] = []
+    monkeypatch.setattr(preview_module, "ask_existing_payslips", lambda *args: asked.append(args))
+    received: list[list[MatchedEmployee]] = []
+    frame = _make_frame(root, [LEE], received, base_dir=tmp_path, pay_year=2027)
+
+    frame._start()
+
+    assert asked == []
+    assert received == [[LEE]]

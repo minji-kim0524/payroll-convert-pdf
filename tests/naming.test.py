@@ -60,10 +60,16 @@ def test_clean_filename_part_various_inputs_returns_safe_text(text, expected):
 
 
 def test_make_output_dirname_month_returns_template_format():
-    assert make_output_dirname(10) == "10월 급여명세서"
+    assert make_output_dirname(2026, 10) == "2026년 10월 급여명세서"
 
 
 @pytest.mark.parametrize("month", [0, 13])
 def test_make_output_dirname_invalid_month_raises_value_error(month):
     with pytest.raises(ValueError, match="귀속월"):
-        make_output_dirname(month)
+        make_output_dirname(2026, month)
+
+
+@pytest.mark.parametrize("year", [26, 1999, 2100, True])
+def test_make_output_dirname_invalid_year_raises_value_error(year):
+    with pytest.raises(ValueError):
+        make_output_dirname(year, 10)
