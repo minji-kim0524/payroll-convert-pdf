@@ -1,11 +1,12 @@
 """② 미리보기 화면: 일치한 직원 목록(만들 직원 선택), 확인이 필요한 직원, 귀속월, 저장 위치.
 
+직원이 많으면 '이름 찾기'로 목록을 좁힌다. 가려진 직원도 고른 상태는 그대로 남는다.
 이름과 생년월일이 같은 동명이인은 'PDF 만들기'를 누를 때 휴대폰번호를 입력받는다.
 '실패한 직원만 다시 만들기'로 돌아오면 그 직원만 골라 두고, 지난번 귀속월·저장 위치를 이어 쓴다.
 """
 
 import tkinter as tk
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -13,15 +14,17 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from payslip.core.naming import make_output_dirname
 from payslip.core.period import latest_pay_year, parse_pay_period, parse_pay_year
 from payslip.core.pipeline import Preview, find_existing_payslips
-from payslip.core.roster import MatchedEmployee, with_phone_suffix
+from payslip.core.roster import MatchedEmployee, find_employees, with_phone_suffix
 from payslip.ui.dpi import scaled
 from payslip.ui.existing import ExistingChoice, ask_existing_payslips
+from payslip.ui.keys import ENTER_KEYS
 from payslip.ui.messages import (
     format_employee_line,
     format_period_note,
     format_phone_prompt,
     format_preview_summary,
     format_problem_lines,
+    format_selected_count,
 )
 from payslip.ui.theme import (
     HINT,
@@ -36,6 +39,12 @@ from payslip.ui.theme import (
 RETRY_NOTE = "지난번에 만들지 못한 직원만 골라 두었습니다. 다른 직원도 고를 수 있습니다."
 NO_PROBLEM_TEXT = "없습니다. 모든 직원이 명부와 맞습니다."
 REMEMBERED_BASE_DIR_NOTE = "지난번에 저장한 위치입니다. 다르면 '바꾸기…'를 눌러 주세요."
+
+EMPLOYEE_LIST_HINT = "누르면 고르거나 뺍니다. 뺀 직원은 만들지 않습니다."
+NOT_FOUND_TEXT = "찾는 직원이 없습니다. '확인이 필요한 항목'도 봐 주세요."
+# 직원 목록 아래 버튼 이름: (모두 보일 때, 이름을 찾는 동안). 보이는 직원만 고르거나 뺀다.
+SELECT_TEXTS = ("모두 고르기", "찾은 직원 고르기")
+CLEAR_TEXTS = ("모두 빼기", "찾은 직원 빼기")
 
 NOTHING_TO_MAKE_TEXT = "고른 직원의 PDF가 모두 이미 있어 새로 만들지 않았습니다."
 
@@ -69,6 +78,10 @@ class PreviewFrame(ttk.Frame):
         self._on_back = on_back
         self._on_generate = on_generate
         self._employees = list(preview.roster_match.matched)
+        # 목록 줄 번호 → 직원 번호. 이름을 찾는 동안에는 찾은 직원만 들어 있다.
+        self._shown: tuple[int, ...] = ()
+        # 고른 직원 중 이름 찾기로 가려져 목록에 없는 직원 번호
+        self._hidden_selected: set[int] = set()
         self._remembered_base_dir = None if base_dir else remembered_base_dir
         self._base_dir = base_dir or remembered_base_dir or preview.workbook_path.parent
 
@@ -80,6 +93,8 @@ class PreviewFrame(ttk.Frame):
         self._period_note = format_period_note(guessed_year, guessed, shown_year)
         self._output_text = tk.StringVar()
         self._selected_text = tk.StringVar()
+        self._search_text = tk.StringVar()
+        self._list_hint = tk.StringVar(value=EMPLOYEE_LIST_HINT)
         self._base_dir_note = tk.StringVar()
 
         ttk.Label(self, text=preview.workbook_path.name, style=TITLE).pack(anchor="w")
@@ -104,23 +119,40 @@ class PreviewFrame(ttk.Frame):
         ttk.Label(employee_footer, textvariable=self._selected_text, style=STRONG).pack(
             anchor="w", pady=(0, 6)
         )
-        ttk.Button(employee_footer, text="모두 고르기", command=self.select_all).pack(side="left")
-        ttk.Button(employee_footer, text="모두 빼기", command=self.clear_all).pack(
-            side="left", padx=(6, 0)
+        self._select_button = ttk.Button(
+            employee_footer, text=SELECT_TEXTS[0], command=self.select_all
         )
+        self._select_button.pack(side="left")
+        self._clear_button = ttk.Button(
+            employee_footer, text=CLEAR_TEXTS[0], command=self.clear_all
+        )
+        self._clear_button.pack(side="left", padx=(6, 0))
         ttk.Label(
             employee_box,
-            text="누르면 고르거나 뺍니다. 뺀 직원은 만들지 않습니다.",
+            textvariable=self._list_hint,
             style=HINT,
             wraplength=scaled(self, 260),
         ).pack(side="top", anchor="w", pady=(0, 6))
+        search_row = ttk.Frame(employee_box)
+        search_row.pack(side="top", fill="x", pady=(0, 6))
+        ttk.Label(search_row, text="이름 찾기").pack(side="left")
+        self._search_entry = ttk.Entry(search_row, textvariable=self._search_text, width=12)
+        self._search_entry.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        # 이름을 치고 누른 Enter가 'PDF 만들기'로 이어지지 않게, 찾은 목록으로 옮겨 간다.
+        for sequence in (*ENTER_KEYS, "<Down>"):
+            self._search_entry.bind(sequence, self._focus_employee_list)
         self._employee_list = tk.Listbox(
             employee_box, selectmode="multiple", exportselection=False, height=8, width=24
         )
-        for index, employee in enumerate(self._employees):
-            self._employee_list.insert("end", format_employee_line(employee))
-            if selected_sheets is None or employee.sheet_name in selected_sheets:
-                self._employee_list.selection_set(index)
+        self._show_employees(
+            range(len(self._employees)),
+            selected={
+                index
+                for index, employee in enumerate(self._employees)
+                if selected_sheets is None or employee.sheet_name in selected_sheets
+            },
+        )
+        self._search_text.trace_add("write", lambda *_args: self._refresh_search())
         self._employee_list.bind("<<ListboxSelect>>", lambda _event: self._refresh_selected_text())
         _add_scrollbar(employee_box, self._employee_list)
         # 화면에는 목록 아래에 있으므로 Tab도 목록 다음에 오게 한다.
@@ -215,7 +247,7 @@ class PreviewFrame(ttk.Frame):
     @property
     def selected_sheet_names(self) -> list[str]:
         """지금 골라 둔 직원의 시트 이름."""
-        return [self._employees[index].sheet_name for index in self._employee_list.curselection()]
+        return [employee.sheet_name for employee in self._selected_employees()]
 
     @property
     def pay_year(self) -> int | None:
@@ -241,24 +273,78 @@ class PreviewFrame(ttk.Frame):
         self._start()
 
     def back_action(self) -> None:
-        """Esc: '이전'."""
-        self._on_back()
+        """Esc: 이름을 찾는 중이면 찾기를 지워 모두 보여 주고, 아니면 '이전'."""
+        if self._search_text.get():
+            self._search_text.set("")
+        else:
+            self._on_back()
 
     @property
     def selected_text(self) -> str:
         return self._selected_text.get()
 
+    @property
+    def list_hint(self) -> str:
+        """직원 목록 위 안내."""
+        return self._list_hint.get()
+
+    @property
+    def shown_sheet_names(self) -> list[str]:
+        """지금 목록에 보이는 직원의 시트 이름."""
+        return [self._employees[index].sheet_name for index in self._shown]
+
+    def search(self, name: str) -> None:
+        """이름에 name이 들어간 직원만 목록에 보여 준다. 빈 글자면 모두 보여 준다."""
+        self._search_text.set(name)
+
     def select_all(self) -> None:
+        """목록에 보이는 직원을 모두 고른다. 이름을 찾는 동안에는 찾은 직원만 고른다."""
         self._employee_list.selection_set(0, "end")
         self._refresh_selected_text()
 
     def clear_all(self) -> None:
+        """목록에 보이는 직원을 모두 뺀다. 이름을 찾는 동안에는 찾은 직원만 뺀다."""
         self._employee_list.selection_clear(0, "end")
         self._refresh_selected_text()
 
     def _refresh_selected_text(self) -> None:
-        selected = len(self._employee_list.curselection())
-        self._selected_text.set(f"{len(self._employees)}명 중 {selected}명 고름")
+        self._selected_text.set(
+            format_selected_count(
+                len(self._employees), len(self._selected_indices()), len(self._hidden_selected)
+            )
+        )
+
+    def _selected_indices(self) -> set[int]:
+        """고른 직원 번호. 이름 찾기로 가려진 직원도 들어 있다."""
+        return self._hidden_selected | {
+            self._shown[row] for row in self._employee_list.curselection()
+        }
+
+    def _selected_employees(self) -> list[MatchedEmployee]:
+        return [self._employees[index] for index in sorted(self._selected_indices())]
+
+    def _show_employees(self, shown: Iterable[int], selected: set[int]) -> None:
+        """목록을 shown 직원으로 다시 채운다. 고른 직원(selected)은 가려져도 그대로 둔다."""
+        self._shown = tuple(shown)
+        self._hidden_selected = selected.difference(self._shown)
+        self._employee_list.delete(0, "end")
+        for row, index in enumerate(self._shown):
+            self._employee_list.insert("end", format_employee_line(self._employees[index]))
+            if index in selected:
+                self._employee_list.selection_set(row)
+        self._employee_list.activate(0)
+
+    def _refresh_search(self) -> None:
+        query = self._search_text.get().strip()
+        self._show_employees(find_employees(self._employees, query), self._selected_indices())
+        self._list_hint.set(EMPLOYEE_LIST_HINT if self._shown or not query else NOT_FOUND_TEXT)
+        self._select_button.configure(text=SELECT_TEXTS[bool(query)])
+        self._clear_button.configure(text=CLEAR_TEXTS[bool(query)])
+        self._refresh_selected_text()
+
+    def _focus_employee_list(self, _event: object = None) -> str:
+        self._employee_list.focus_set()
+        return "break"
 
     def _output_dir(self) -> Path | None:
         pay_year = self.pay_year
@@ -297,7 +383,7 @@ class PreviewFrame(ttk.Frame):
                 parent=self,
             )
             return
-        selected = [self._employees[index] for index in self._employee_list.curselection()]
+        selected = self._selected_employees()
         if not selected:
             messagebox.showwarning(
                 "직원 선택", "PDF를 만들 직원을 한 명 이상 골라 주세요.", parent=self

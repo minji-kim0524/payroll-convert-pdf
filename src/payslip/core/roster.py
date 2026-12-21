@@ -11,6 +11,7 @@
 
 import dataclasses
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -189,6 +190,19 @@ def with_phone_suffix(employee: MatchedEmployee, phone_number: str) -> MatchedEm
     if suffix is None:
         raise ValueError("휴대폰번호를 확인해 주세요. 예: 010-1234-5678 또는 뒤 4자리 5678")
     return dataclasses.replace(employee, name_suffix=suffix, needs_phone_suffix=False)
+
+
+def find_employees(employees: Sequence[MatchedEmployee], query: str) -> tuple[int, ...]:
+    """이름에 query가 들어간 직원의 번호(employees에서의 위치). 빈 글자면 모두.
+
+    시트 이름과 명부의 이름에서 찾는다. 공백과 영어 대소문자는 구분하지 않는다.
+    """
+    wanted = _searchable(query)
+    return tuple(
+        index
+        for index, employee in enumerate(employees)
+        if wanted in _searchable(employee.sheet_name) or wanted in _searchable(employee.name)
+    )
 
 
 def sheets_needing_employee_id(
@@ -393,6 +407,11 @@ def _index_of_any(headers: Sequence[str], candidates: frozenset[str]) -> int | N
 
 def _cell(row: Sequence[object], column: int) -> object:
     return row[column] if column < len(row) else None
+
+
+def _searchable(name: str) -> str:
+    """이름 찾기에 쓰는 글자. Mac에서 자모로 나뉘어 저장된 한글도 같은 글자로 본다."""
+    return unicodedata.normalize("NFC", _without_spaces(name)).casefold()
 
 
 def _without_spaces(value: object) -> str:

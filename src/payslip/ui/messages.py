@@ -149,3 +149,11 @@ def format_report_summary(report: Report) -> str:
     if report.kept_count:
         summary += f"  이미 있던 {report.kept_count}명은 건너뛰었습니다."
     return summary
+
+
+def format_selected_count(total: int, selected: int, hidden_selected: int = 0) -> str:
+    """직원 목록 아래의 고른 수. 이름을 찾는 동안 가려진 직원도 만들므로 함께 알려 준다."""
+    text = f"{total}명 중 {selected}명 고름"
+    if hidden_selected:
+        text += f" (안 보이는 {hidden_selected}명 포함)"
+    return text
