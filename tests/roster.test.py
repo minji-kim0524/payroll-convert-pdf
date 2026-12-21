@@ -1,5 +1,7 @@
 """core/roster.py 테스트. 주민번호는 모두 가짜 값이다."""
 
+import unicodedata
+
 import pytest
 from make_fixtures import (
     create_payroll_workbook,
@@ -17,6 +19,7 @@ from payslip.core.roster import (
     extract_birth_date,
     extract_password,
     extract_phone_suffix,
+    find_employees,
     load_roster,
     match_employees,
     normalize_employee_id,
@@ -438,3 +441,28 @@ def test_problem_count_adds_every_problem_list():
     assert match.problem_count == 6
     assert match.has_problems is True
     assert RosterMatch((), (), (), ()).problem_count == 0
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("", (0, 1, 2)),
+        ("민지", (0,)),
+        ("김 민지", (0,)),  # 공백은 무시한다
+        ("kim", (2,)),  # 대소문자는 구분하지 않는다
+        (unicodedata.normalize("NFD", "이영희"), (1,)),
+        ("박", ()),
+    ],
+)
+def test_find_employees_matches_part_of_name(query, expected):
+    employees = [
+        MatchedEmployee("김민지(2)", "0000001", name="김민지"),
+        MatchedEmployee("이 영희", "0000002"),
+        MatchedEmployee("Kim", "0000003"),
+    ]
+
+    assert find_employees(employees, query) == expected
+
+
+def test_find_employees_does_not_search_password():
+    assert find_employees([MatchedEmployee("이영희", "0000002")], "0000002") == ()

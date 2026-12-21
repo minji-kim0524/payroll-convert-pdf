@@ -7,6 +7,7 @@
 from pathlib import Path
 
 import pytest
+from tk_helpers import find_button
 
 from payslip.core.pipeline import Preview
 from payslip.core.roster import MatchedEmployee, RosterMatch
@@ -165,6 +166,69 @@ def test_clear_all_then_select_all(root):
     frame.select_all()
     assert frame.selected_sheet_names == ["김민지(3)", "이영희"]
     assert frame.selected_text == "2명 중 2명 고름"
+
+
+# ── 이름 찾기 ────────────────────────────────────
+
+
+def test_search_shows_only_matching_and_keeps_selection(root):
+    frame = _make_frame(root, [KIM_3, LEE], [])
+
+    frame.search("이영")
+    assert frame.shown_sheet_names == ["이영희"]
+    assert frame.selected_sheet_names == ["김민지(3)", "이영희"]
+    assert frame.selected_text == "2명 중 2명 고름 (안 보이는 1명 포함)"
+
+    frame.search("")
+    assert frame.shown_sheet_names == ["김민지(3)", "이영희"]
+    assert frame.selected_sheet_names == ["김민지(3)", "이영희"]
+    assert frame.selected_text == "2명 중 2명 고름"
+
+
+def test_search_then_deselect_removes_that_employee_only(root):
+    frame = _make_frame(root, [KIM_3, LEE], [])
+
+    frame.search("이영희")
+    frame._employee_list.selection_clear(0)
+    frame.search("")
+
+    assert frame.selected_sheet_names == ["김민지(3)"]
+
+
+def test_search_buttons_change_only_found_employees(root):
+    frame = _make_frame(root, [KIM_3, LEE], [])
+    find_button(frame, "모두 빼기").invoke()
+
+    frame.search("이영희")
+    find_button(frame, "찾은 직원 고르기").invoke()
+    frame.search("김")
+    find_button(frame, "찾은 직원 빼기").invoke()
+
+    assert frame.selected_sheet_names == ["이영희"]
+
+
+def test_search_picks_from_several_searches_generate_in_sheet_order(root):
+    received: list[list[MatchedEmployee]] = []
+    frame = _make_frame(root, [KIM_3, LEE], received)
+    frame.clear_all()
+
+    for name in ("이영희", "김민지"):
+        frame.search(name)
+        frame.select_all()
+    frame._start()
+
+    assert received == [[KIM_3, LEE]]
+
+
+def test_search_without_match_points_to_problem_list(root):
+    frame = _make_frame(root, [LEE], [])
+
+    frame.search("없는사람")
+    assert frame.shown_sheet_names == []
+    assert frame.list_hint == preview_module.NOT_FOUND_TEXT
+
+    frame.search("")
+    assert frame.list_hint == preview_module.EMPLOYEE_LIST_HINT
 
 
 # ── 지난번 저장 위치 ─────────────────────────────

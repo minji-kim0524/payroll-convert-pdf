@@ -170,7 +170,38 @@ def test_tab_order_on_preview_follows_screen(root, app, workbook):
         "바꾸기…",
         "‹ 이전",
         "PDF 만들기",
+        "TEntry",  # 이름 찾기 (목록 바로 위라, 한 바퀴 돌면 목록 앞에 온다)
     ]
+
+
+def test_enter_in_search_moves_to_list_instead_of_generating(root):
+    received = []
+    frame = PreviewFrame(
+        root, _fake_preview(), on_back=lambda: None, on_generate=lambda *args: received.append(args)
+    )
+    root.bind("<Return>", lambda _event: frame.default_action())  # app처럼 창 전체에 건다
+    root.deiconify()
+    frame.pack()
+    frame._search_entry.focus_force()
+    root.update()
+
+    frame._search_entry.event_generate("<Return>")
+    root.update()
+
+    assert received == []
+    assert root.focus_get() is frame.initial_focus
+
+
+def test_escape_while_searching_clears_search_first(app, workbook):
+    frame = show_preview(app, workbook)
+    frame.search("김")
+
+    app.press_escape()
+    assert app.current_frame is frame
+    assert len(frame.shown_sheet_names) > 1
+
+    app.press_escape()
+    assert isinstance(app.current_frame, FileSelectFrame)
 
 
 def test_tab_order_on_result_goes_left_to_right(root, app, tmp_path):
