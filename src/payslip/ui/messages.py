@@ -157,3 +157,20 @@ def format_selected_count(total: int, selected: int, hidden_selected: int = 0) -
     if hidden_selected:
         text += f" (안 보이는 {hidden_selected}명 포함)"
     return text
+
+
+def format_progress_title(done: int, total: int, window_title: str) -> str:
+    """만드는 동안의 창 제목. 작업 표시줄에서 앞부분만 보여도 알 수 있게 수를 먼저 쓴다."""
+    return f"{done}/{total} 만드는 중 - {window_title}"
+
+
+def format_done_title(report: Report | None, window_title: str) -> str:
+    """만들기가 끝난 뒤의 창 제목. 오류로 끝내지 못했으면 report에 None을 준다.
+
+    만들지 못한 직원이 있으면 창을 열기 전에도 알 수 있게 '확인 필요'로 쓴다.
+    """
+    if report is None or (report.failed and not report.stopped):
+        state = "확인 필요"
+    else:
+        state = "멈춤" if report.stopped else "완료"
+    return f"{state} - {window_title}"

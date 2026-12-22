@@ -27,11 +27,13 @@ from payslip.core.settings import (
     save_settings,
 )
 from payslip.core.workbook import WorkbookOpenError
+from payslip.ui.attention import call_attention
 from payslip.ui.dpi import enable_dpi_awareness, scaled
 from payslip.ui.drop_zone import FileSelectFrame, FileSelection
 from payslip.ui.icon import WINDOW_ICON_SIZES, icon_png
 from payslip.ui.keys import ENTER_KEYS
 from payslip.ui.log_export import show_error_and_offer_log
+from payslip.ui.messages import format_done_title, format_progress_title
 from payslip.ui.preview import PreviewFrame
 from payslip.ui.progress import ProgressFrame
 from payslip.ui.result import ResultFrame
@@ -207,6 +209,7 @@ class App:
         if self._current is not None:
             self._current.destroy()
         self._current = frame
+        self.root.title(WINDOW_TITLE)
         self._set_step(step)
         frame.pack(fill="both", expand=True)
         self._grow_to_fit_content()
@@ -359,12 +362,16 @@ class App:
             kind = event[0]
             if kind == "progress" and self._progress_frame is not None:
                 self._progress_frame.update_progress(*event[1:])
+                # 창을 내려 두어도 작업 표시줄에서 얼마나 되었는지 보인다. (직원 이름은 넣지 않는다)
+                self.root.title(format_progress_title(event[1], event[2], WINDOW_TITLE))
             elif kind == "done":
                 self._is_generating = False
                 self.show_result(event[1], event[2])
+                self._announce_finish(event[1])
                 return
             elif kind == "error":
                 self._is_generating = False
+                self._announce_finish(None)
                 show_error_and_offer_log(
                     self.root,
                     "생성 중 오류가 발생했습니다",
@@ -373,6 +380,11 @@ class App:
                 self.show_file_select()
                 return
         self.root.after(QUEUE_POLL_MS, self._poll_events)
+
+    def _announce_finish(self, report: Report | None) -> None:
+        """만들기가 끝났음을 창 제목으로 알리고, 담당자가 다른 창을 보고 있으면 불러 준다."""
+        self.root.title(format_done_title(report, WINDOW_TITLE))
+        call_attention(self.root)
 
     # ④ 완료
     def show_result(self, report: Report, output_dir: Path) -> None:
