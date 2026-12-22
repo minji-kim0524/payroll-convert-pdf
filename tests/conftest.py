@@ -4,6 +4,7 @@ import pytest
 from tk_helpers import make_hidden_root
 
 from payslip import config
+from payslip.ui import app as app_module
 
 
 @pytest.fixture(autouse=True)
@@ -12,6 +13,14 @@ def font_cache_in_tmp(tmp_path_factory, monkeypatch):
     cache_dir = tmp_path_factory.mktemp("font-cache") / "fontconfig"
     monkeypatch.setattr(config, "MACOS_FONT_CACHE_DIR", str(cache_dir))
     return cache_dir
+
+
+@pytest.fixture(autouse=True)
+def attention_calls(monkeypatch) -> list:
+    """테스트가 소리를 내거나 작업 표시줄을 깜박이지 않게 한다. 알림을 부른 창을 돌려준다."""
+    calls: list = []
+    monkeypatch.setattr(app_module, "call_attention", calls.append)
+    return calls
 
 
 @pytest.fixture

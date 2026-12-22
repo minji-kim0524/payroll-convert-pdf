@@ -9,6 +9,7 @@ from payslip.core.roster import MatchedEmployee, RosterMatch
 from payslip.core.workbook import SheetSelection
 from payslip.ui.messages import (
     estimate_seconds_left,
+    format_done_title,
     format_employee_line,
     format_existing_choices,
     format_existing_question,
@@ -16,6 +17,7 @@ from payslip.ui.messages import (
     format_preview_summary,
     format_problem_lines,
     format_progress,
+    format_progress_title,
     format_report_summary,
     format_time_left,
 )
@@ -225,3 +227,20 @@ def test_format_existing_question_and_choices():
     assert "나머지 2명만" in keep
     assert "되돌릴 수 없습니다" in replace
     assert "새로 만들지 않습니다" in format_existing_choices(3, 0)[0]
+
+
+def test_format_progress_title_puts_count_first():
+    assert format_progress_title(3, 50, "급여명세서") == "3/50 만드는 중 - 급여명세서"
+
+
+@pytest.mark.parametrize(
+    ("report", "expected"),
+    [
+        (Report((Path("a.pdf"),), ()), "완료 - 제목"),
+        (Report((), (Failure("이영희", "이유"),)), "확인 필요 - 제목"),
+        (Report((), (Failure("이영희", "이유", stopped=True),), stopped=True), "멈춤 - 제목"),
+        (None, "확인 필요 - 제목"),  # 오류로 끝내지 못함
+    ],
+)
+def test_format_done_title_tells_result(report, expected):
+    assert format_done_title(report, "제목") == expected

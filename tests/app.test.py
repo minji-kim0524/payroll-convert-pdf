@@ -433,3 +433,54 @@ def test_app_retry_keeps_corrected_year(root, tmp_path):
     app.retry_failed(app.current_frame.report)
 
     assert app.current_frame.output_dir == tmp_path / "2025년 10월 급여명세서"
+
+
+# ── 완료 알림 ────────────────────────────────────
+
+
+def _start_everyone(app, tmp_path):
+    workbook = create_payroll_workbook(
+        tmp_path / "2026년 10월 급여대장.xlsx", roster_rows=fake_roster_rows()
+    )
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+    app.current_frame._start()
+
+
+def test_app_finish_calls_attention_and_titles_until_next_screen(root, tmp_path, attention_calls):
+    app = App(root, converter_factory=BlankPdfConverter)
+    titles = []
+    real_title = root.title
+    root.title = lambda *args: titles.extend(args) or real_title(*args)
+
+    _start_everyone(app, tmp_path)
+    assert attention_calls == []
+    wait_until(root, lambda: isinstance(app.current_frame, ResultFrame))
+
+    assert attention_calls == [root]
+    assert any(title.startswith("0/3 만드는 중") for title in titles)
+    assert not any("김철수" in title for title in titles)  # 직원 이름은 제목에 넣지 않는다
+    assert real_title() == f"완료 - {app_module.WINDOW_TITLE}"
+
+    app.show_file_select()
+    assert real_title() == app_module.WINDOW_TITLE
+
+
+def test_app_generation_error_calls_attention_before_dialog(
+    root, tmp_path, monkeypatch, attention_calls
+):
+    seen = []
+    monkeypatch.setattr(
+        app_module,
+        "show_error_and_offer_log",
+        lambda *args: seen.append((len(attention_calls), root.title())),
+    )
+
+    def broken_factory():
+        raise RuntimeError("변환기 없음")
+
+    app = App(root, converter_factory=broken_factory)
+    _start_everyone(app, tmp_path)
+    wait_until(root, lambda: isinstance(app.current_frame, FileSelectFrame))
+
+    assert seen == [(1, f"확인 필요 - {app_module.WINDOW_TITLE}")]
+    assert root.title() == app_module.WINDOW_TITLE
