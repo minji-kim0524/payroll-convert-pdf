@@ -28,6 +28,9 @@ HEADER = (
     "보내기 전에 메모장으로 열어 확인해 보셔도 됩니다.\n"
 )
 
+# 기록의 첫 줄. scripts/measure_startup.py가 켜지는 시간을 잴 때 찾는다.
+START_NOTE = "기록 시작"
+
 # 코드 위치를 몇 줄까지 남길지. 깊은 라이브러리 안쪽까지는 필요 없다.
 _MAX_FRAMES = 12
 # 원인 오류(raise ... from ...)를 몇 단계까지 따라갈지.
@@ -148,7 +151,7 @@ def start_log(directory: Path | None, keep: int = config.LOG_KEEP_COUNT) -> Diag
             path = None
     log = DiagnosticLog(path)
     _set_current(log)
-    log.note(f"기록 시작 {datetime.now():%Y-%m-%d}, 프로그램 버전 {__version__}")
+    log.note(f"{START_NOTE} {datetime.now():%Y-%m-%d}, 프로그램 버전 {__version__}")
     log.note(f"운영체제 {platform.platform()}")
     how = "실행 파일(.exe)로" if getattr(sys, "frozen", False) else "Python으로"
     log.note(f"Python {platform.python_version()}, {how} 실행")

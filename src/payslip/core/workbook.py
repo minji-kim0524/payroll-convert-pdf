@@ -11,16 +11,13 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 from zipfile import BadZipFile
 
-import msoffcrypto
-from msoffcrypto.exceptions import DecryptionError, FileFormatError
-from openpyxl import load_workbook
-from openpyxl.utils.exceptions import InvalidFileException
-from openpyxl.workbook.workbook import Workbook
-
 from payslip import config
+
+if TYPE_CHECKING:
+    from openpyxl.workbook.workbook import Workbook
 
 
 class WorkbookOpenError(Exception):
@@ -44,12 +41,16 @@ class SheetSelection:
 
 
 @contextmanager
-def open_workbook(path: Path, file_password: str | None = None) -> Iterator[Workbook]:
+def open_workbook(path: Path, file_password: str | None = None) -> "Iterator[Workbook]":
     """엑셀 파일을 읽기 전용으로 열고, 다 쓰면 닫는다.
 
     수식 셀은 계산된 값으로 읽는다(data_only).
     암호가 걸린 파일은 file_password로 메모리에서 풀어 연다. 푼 내용은 디스크에 쓰지 않는다.
     """
+    # 창을 먼저 띄우려고 쓸 때 불러온다 (core/warmup.py)
+    from openpyxl import load_workbook
+    from openpyxl.utils.exceptions import InvalidFileException
+
     source: Path | BinaryIO = path
     if is_encrypted_workbook(path):
         decrypted = io.BytesIO()
@@ -73,6 +74,8 @@ def open_workbook(path: Path, file_password: str | None = None) -> Iterator[Work
 
 def is_encrypted_workbook(path: Path) -> bool:
     """엑셀의 '암호로 보호'가 걸린 파일인지 확인한다. 엑셀 파일이 아니거나 없으면 False."""
+    import msoffcrypto
+
     try:
         with path.open("rb") as file:
             return bool(msoffcrypto.OfficeFile(file).is_encrypted())
@@ -132,6 +135,9 @@ def guess_roster_sheet(sheet_names: Iterable[str]) -> str | None:
 
 
 def _decrypt(path: Path, file_password: str | None, output: BinaryIO) -> None:
+    import msoffcrypto
+    from msoffcrypto.exceptions import DecryptionError, FileFormatError
+
     if not file_password:
         raise WorkbookPasswordRequiredError(f"암호가 걸린 파일입니다: {path.name}")
     try:

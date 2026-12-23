@@ -8,8 +8,6 @@ import zipfile
 from pathlib import Path
 from typing import BinaryIO
 
-from openpyxl import Workbook
-
 from payslip import config
 from payslip.core.files import replace_atomically
 from payslip.core.pipeline import Report
@@ -84,6 +82,8 @@ def _is_same_file(first: Path, second: Path) -> bool:
 
 
 def _make_result_list(report: Report) -> bytes:
+    from openpyxl import Workbook  # 창을 먼저 띄우려고 쓸 때 불러온다 (core/warmup.py)
+
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "생성 결과"

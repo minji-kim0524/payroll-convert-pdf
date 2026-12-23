@@ -2,10 +2,12 @@
 
 import secrets
 from pathlib import Path
-
-from pypdf import PasswordType, PdfReader, PdfWriter
+from typing import TYPE_CHECKING
 
 from payslip import config
+
+if TYPE_CHECKING:
+    from pypdf import PdfReader
 
 # AES-256으로 암호를 걸면 PDF의 /Encrypt에 V5·R6과 AESV3 방식이 적힌다. (RC4는 V1·V2, AES-128은 V4)
 AES_256_VERSION = 5
@@ -27,6 +29,8 @@ def encrypt_pdf(source: Path, destination: Path, password: str) -> None:
     """
     if not password:
         raise ValueError("비밀번호가 비어 있어 암호화할 수 없습니다.")
+
+    from pypdf import PdfWriter  # 창을 먼저 띄우려고 쓸 때 불러온다 (core/warmup.py)
 
     writer = PdfWriter(clone_from=source)
     writer.encrypt(
@@ -51,6 +55,8 @@ def verify_encrypted_pdf(source: Path, encrypted: Path, password: str) -> None:
     - 그 직원의 암호(주민번호 뒷자리)로 열린다.
     - 쪽 수가 암호화 전 PDF(source)와 같다. (한 쪽 이상)
     """
+    from pypdf import PasswordType, PdfReader
+
     try:
         expected_pages = len(PdfReader(source).pages)
         reader = PdfReader(encrypted)
@@ -76,7 +82,7 @@ def verify_encrypted_pdf(source: Path, encrypted: Path, password: str) -> None:
         )
 
 
-def _uses_aes_256(reader: PdfReader) -> bool:
+def _uses_aes_256(reader: "PdfReader") -> bool:
     settings = reader.trailer["/Encrypt"].get_object()
     if settings.get("/V") != AES_256_VERSION or settings.get("/R") != AES_256_REVISION:
         return False

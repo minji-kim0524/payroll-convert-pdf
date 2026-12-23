@@ -26,6 +26,7 @@ from payslip.core.settings import (
     load_settings,
     save_settings,
 )
+from payslip.core.warmup import start_warmup
 from payslip.core.workbook import WorkbookOpenError
 from payslip.ui.attention import call_attention
 from payslip.ui.dpi import enable_dpi_awareness, scaled
@@ -55,6 +56,7 @@ WINDOW_SIZE = (720, 680)  # 100% 배율 기준 (너비, 높이)
 MIN_WINDOW_SIZE = (720, 620)
 SCREEN_MARGIN = 80  # 작업 표시줄·창 제목 줄 몫으로 남겨 둘 높이
 QUEUE_POLL_MS = 100
+WINDOW_SHOWN_NOTE = "창이 보임"  # scripts/measure_startup.py가 켜지는 시간을 잴 때 찾는다
 
 
 class App:
@@ -477,6 +479,9 @@ def main() -> None:
     try:
         root = create_root()
         App(root, settings_path=default_settings_path())
+        root.update()  # 창을 먼저 그린 뒤, 오래 걸리는 라이브러리를 뒤에서 불러온다
+        diagnostics.note(WINDOW_SHOWN_NOTE)
+        start_warmup()
         root.mainloop()
     except Exception as error:
         diagnostics.note_error("프로그램이 멈춤", error)
