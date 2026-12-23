@@ -496,3 +496,54 @@ def test_browse_without_memory_uses_system_default_folder(plain_root, monkeypatc
     frame._choose_workbook()
 
     assert "initialdir" not in opened[0]
+
+
+# ── 미리보기에서 돌아오기 ────────────────────────
+
+
+def _restore_and_go_next(root, selection, last=None):
+    received = []
+    frame = FileSelectFrame(root, on_next=received.append, last=last, selection=selection)
+    frame._go_next()
+    return frame, received
+
+
+def test_restored_selection_goes_next_unchanged(plain_root, workbook):
+    selection = FileSelection(workbook, workbook, "김철수")  # 짐작하는 '직원명부'가 아닌 시트
+
+    frame, received = _restore_and_go_next(plain_root, selection)
+
+    assert received == [selection]
+    assert frame.initial_focus is frame._next_button
+
+
+def test_restored_encrypted_files_do_not_ask_password_again(
+    plain_root, encrypted_workbook, tmp_path, monkeypatch
+):
+    asked = _answer_passwords(monkeypatch, [])
+    plain_roster = create_roster_workbook(tmp_path / "원본 명부.xlsx", fake_roster_rows())
+    roster = encrypt_workbook(plain_roster, tmp_path / "명부.xlsx", password="roster-pass")
+    selection = FileSelection(encrypted_workbook, roster, None, FAKE_FILE_PASSWORD, "roster-pass")
+    last = LastSettings(is_roster_separate=True, roster_path=roster)
+
+    _, received = _restore_and_go_next(plain_root, selection, last)
+
+    assert asked == []
+    assert received == [selection]
+
+
+def test_restore_workbook_gone_leaves_it_empty_without_dialog(plain_root, tmp_path, shown_errors):
+    missing = tmp_path / "옮긴 급여대장.xlsx"
+
+    frame, received = _restore_and_go_next(plain_root, FileSelection(missing, missing, "직원명부"))
+
+    assert shown_errors == []
+    assert received == []
+    assert frame.next_hint == drop_zone.NEED_WORKBOOK_HINT
+    assert frame.initial_focus is frame._workbook_button
+
+
+def test_restore_roster_sheet_renamed_falls_back_to_guess(plain_root, workbook):
+    frame, _ = _restore_and_go_next(plain_root, FileSelection(workbook, workbook, "바꾼 이름"))
+
+    assert frame._roster_sheet.get() == "직원명부"

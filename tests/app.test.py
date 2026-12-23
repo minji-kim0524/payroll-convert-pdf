@@ -16,7 +16,7 @@ from make_fixtures import (
     fake_roster_rows,
     write_blank_pdf,
 )
-from tk_helpers import make_hidden_root
+from tk_helpers import find_button, make_hidden_root
 
 from payslip.converters.base import ConversionError
 from payslip.core import diagnostics
@@ -484,3 +484,61 @@ def test_app_generation_error_calls_attention_before_dialog(
 
     assert seen == [(1, f"확인 필요 - {app_module.WINDOW_TITLE}")]
     assert root.title() == app_module.WINDOW_TITLE
+
+
+# ── 파일 선택 유지·다시 읽기 ─────────────────────
+
+
+def test_app_back_keeps_files_but_restart_clears_them(root, tmp_path):
+    workbook = create_payroll_workbook(tmp_path / "급여대장.xlsx", roster_rows=fake_roster_rows())
+    app = App(root, converter_factory=BlankPdfConverter)
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+
+    app.press_escape()
+    assert isinstance(app.current_frame, FileSelectFrame)
+    app.press_enter()
+    assert isinstance(app.current_frame, PreviewFrame)
+
+    app.show_result(Report((), ()), tmp_path)
+    find_button(app.current_frame, "처음으로").invoke()
+    app.press_enter()
+    assert isinstance(app.current_frame, FileSelectFrame)  # 급여대장이 비어 있어 넘어가지 않는다
+
+
+def test_app_reload_reads_fixed_roster_and_keeps_choices(root, tmp_path):
+    workbook = tmp_path / "2026년 10월 급여대장.xlsx"
+    rows = fake_roster_rows()
+    create_payroll_workbook(workbook, roster_rows=[row for row in rows if "박민수" not in row])
+    app = App(root, converter_factory=BlankPdfConverter)
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+    frame = app.current_frame
+    assert frame.selected_sheet_names == ["김철수", "이영희"]
+    frame.search("김철수")
+    frame.clear_all()  # 김철수는 뺀다
+    frame._pay_period_text.set("9")
+    frame._base_dir = tmp_path / "다른 위치"
+
+    create_payroll_workbook(workbook, roster_rows=rows)  # 명부에 박민수를 넣어 저장했다
+    find_button(frame, "다시 읽기").invoke()
+
+    frame = app.current_frame
+    assert frame.selected_sheet_names == ["이영희", "박민수"]
+    assert frame.output_dir == tmp_path / "다른 위치" / "2026년 9월 급여명세서"
+    assert "1명에서 0명으로" in frame.top_note
+
+
+def test_app_reload_failure_keeps_current_preview(root, tmp_path, monkeypatch):
+    errors = []
+    monkeypatch.setattr(
+        app_module.messagebox, "showerror", lambda title, *args, **kwargs: errors.append(title)
+    )
+    workbook = create_payroll_workbook(tmp_path / "급여대장.xlsx", roster_rows=fake_roster_rows())
+    app = App(root, converter_factory=BlankPdfConverter)
+    app.show_preview(FileSelection(workbook, workbook, "직원명부"))
+    frame = app.current_frame
+    workbook.unlink()
+
+    app.reload_preview()
+
+    assert app.current_frame is frame
+    assert errors == ["파일을 읽을 수 없습니다"]

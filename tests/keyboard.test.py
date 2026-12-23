@@ -165,6 +165,7 @@ def test_tab_order_on_preview_follows_screen(root, app, workbook):
         "Listbox",
         "모두 고르기",
         "모두 빼기",
+        "다시 읽기",
         "TSpinbox",  # 연도
         "TSpinbox",  # 월
         "바꾸기…",

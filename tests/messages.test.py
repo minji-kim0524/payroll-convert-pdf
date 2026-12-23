@@ -18,6 +18,7 @@ from payslip.ui.messages import (
     format_problem_lines,
     format_progress,
     format_progress_title,
+    format_reload_note,
     format_report_summary,
     format_time_left,
 )
@@ -244,3 +245,11 @@ def test_format_progress_title_puts_count_first():
 )
 def test_format_done_title_tells_result(report, expected):
     assert format_done_title(report, "제목") == expected
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expected"),
+    [(3, 1, "3명에서 1명으로"), (2, 2, "저장했는지 확인"), (0, 0, "다시 읽었습니다.")],
+)
+def test_format_reload_note_tells_what_changed(before, after, expected):
+    assert expected in format_reload_note(before, after)
