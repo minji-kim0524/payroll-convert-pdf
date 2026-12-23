@@ -232,13 +232,15 @@ class App:
             self.root.geometry("{}x{}".format(*wanted))
 
     # ① 파일 선택
-    def show_file_select(self) -> None:
+    def show_file_select(self, selection: FileSelection | None = None) -> None:
+        """selection을 주면 그 파일을 고른 채로 연다. (미리보기에서 돌아올 때)"""
         self._show(
             FileSelectFrame(
                 self.root,
                 on_next=self.show_preview,
                 last=self._settings,
                 on_forget=self.forget_settings,
+                selection=selection,
             ),
             step=0,
         )
@@ -251,10 +253,11 @@ class App:
         pay_period: int | None = None,
         base_dir: Path | None = None,
         pay_year: int | None = None,
+        previous: PreviewFrame | None = None,
     ) -> None:
         """파일을 읽어 미리보기 화면을 띄운다. 읽지 못하면 안내만 하고 지금 화면에 머문다.
 
-        selected_sheets·pay_year·pay_period·base_dir는 PreviewFrame에 그대로 넘긴다.
+        selected_sheets·pay_year·pay_period·base_dir·previous는 PreviewFrame에 그대로 넘긴다.
         """
         try:
             preview = build_preview(
@@ -291,16 +294,26 @@ class App:
             PreviewFrame(
                 self.root,
                 preview,
-                on_back=self.show_file_select,
+                on_back=lambda: self.show_file_select(selection),
                 on_generate=self.start_generate,
                 selected_sheets=selected_sheets,
                 pay_period=pay_period,
                 base_dir=base_dir,
                 remembered_base_dir=remembered_base_dir,
                 pay_year=pay_year,
+                on_reload=self.reload_preview,
+                previous=previous,
             ),
             step=1,
         )
+
+    def reload_preview(self) -> None:
+        """'다시 읽기': 담당자가 엑셀에서 고쳐 저장한 급여대장·명부를 다시 읽는다.
+
+        읽지 못하면 안내만 하고 보던 화면을 그대로 둔다.
+        """
+        if self._last_selection is not None:
+            self.show_preview(self._last_selection, previous=self._current_preview_frame())
 
     # ③ 생성 (백그라운드)
     def start_generate(
@@ -350,7 +363,7 @@ class App:
 
     def _current_preview_frame(self) -> PreviewFrame:
         if not isinstance(self._current, PreviewFrame):
-            raise RuntimeError("미리보기 화면에서만 생성을 시작할 수 있습니다.")
+            raise RuntimeError("미리보기 화면에서만 할 수 있는 일입니다.")
         return self._current
 
     def _poll_events(self) -> None:
@@ -377,7 +390,7 @@ class App:
                     "생성 중 오류가 발생했습니다",
                     f"작업을 끝내지 못했습니다({event[1]}). 처음부터 다시 시도해 주세요.",
                 )
-                self.show_file_select()
+                self.show_file_select(self._last_selection)
                 return
         self.root.after(QUEUE_POLL_MS, self._poll_events)
 

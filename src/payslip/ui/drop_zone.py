@@ -40,6 +40,7 @@ NEED_ROSTER_SHEET_HINT = "명부 시트를 골라 주세요."
 NEED_ROSTER_FILE_HINT = "명부 파일을 골라 주세요."
 READY_HINT = "준비되었습니다. 다음 화면에서 직원을 확인합니다."
 REMEMBERED_NOTE = "지난번에 고른 명부와 폴더를 불러왔습니다. 다르면 '찾아보기'로 바꿔 주세요."
+RESTORED_NOTE = "고른 파일을 그대로 두었습니다. '다음'을 누르면 파일을 다시 읽습니다."
 FORGET_BUTTON_TEXT = "기억 지우기"
 
 # tkdnd가 정한 값
@@ -75,9 +76,11 @@ class FileSelectFrame(ttk.Frame):
         on_next: SelectHandler,
         last: LastSettings | None = None,
         on_forget: Callable[[], None] | None = None,
+        selection: FileSelection | None = None,
     ) -> None:
         """last를 주면 지난번 명부 위치·폴더를 미리 채운다.
 
+        미리보기에서 돌아올 때는 selection(방금 고른 파일)을 주어 고른 그대로 보여 준다.
         '기억 지우기'를 누르면 on_forget을 부른다.
         """
         super().__init__(master, padding=SCREEN_PADDING)
@@ -111,8 +114,12 @@ class FileSelectFrame(ttk.Frame):
         ).pack(anchor="w", pady=(6, 20))
 
         self._remembered_row = ttk.Frame(self)
+        self._remembered_text = tk.StringVar(value=REMEMBERED_NOTE)
         ttk.Label(
-            self._remembered_row, text=REMEMBERED_NOTE, style=HINT, wraplength=scaled(self, 500)
+            self._remembered_row,
+            textvariable=self._remembered_text,
+            style=HINT,
+            wraplength=scaled(self, 500),
         ).pack(side="left", fill="x", expand=True)
         self._forget_button = ttk.Button(
             self._remembered_row, text=FORGET_BUTTON_TEXT, command=self.forget_remembered
@@ -178,7 +185,33 @@ class FileSelectFrame(ttk.Frame):
             self._roster_path = last.roster_path
             self._roster_text.set(last.roster_path.name)
             self._is_roster_unchecked = True
+        self._is_restored = selection is not None and self._restore(selection)
+        if self._is_restored:
+            self._remembered_text.set(RESTORED_NOTE)
         self._refresh_roster_widgets()
+
+    def _restore(self, selection: FileSelection) -> bool:
+        """방금 고른 파일을 다시 채운다. 그사이 급여대장을 열 수 없게 되었으면 False.
+
+        화면을 여는 중이라 묻거나 알리지 않는다. 열 수 없는 파일은 비워 두어 다시 고르게 한다.
+        """
+        path = selection.workbook_path
+        try:
+            sheet_names = load_sheet_names(path, selection.workbook_password)
+        except WorkbookOpenError:
+            return False
+        self._apply_workbook(path, sheet_names, selection.workbook_password)
+        if selection.roster_sheet is not None:
+            self._roster_location.set(ROSTER_INSIDE)
+            if selection.roster_sheet in sheet_names:
+                self._roster_sheet.set(selection.roster_sheet)
+        elif selection.roster_path.is_file():
+            self._roster_location.set(ROSTER_SEPARATE)
+            self._roster_path = selection.roster_path
+            self._roster_password = selection.roster_password
+            self._roster_text.set(selection.roster_path.name)
+            self._is_roster_unchecked = False
+        return True
 
     # ── 기억한 설정 ──
     @property
@@ -206,7 +239,9 @@ class FileSelectFrame(ttk.Frame):
     # ── 키보드 (app이 Enter를 받으면 부른다) ──
     @property
     def initial_focus(self) -> tk.Misc:
-        return self._workbook_button
+        # 돌아온 화면에서는 Enter가 '찾아보기'가 아니라 '다음'이 되게 한다.
+        can_continue = self._is_restored and self._can_go_next()
+        return self._next_button if can_continue else self._workbook_button
 
     def default_action(self) -> None:
         """Enter: 준비가 되었으면 '다음'. 아니면 아무것도 하지 않는다.
@@ -266,7 +301,11 @@ class FileSelectFrame(ttk.Frame):
         opened = self._open_with_password(path, load_sheet_names)
         if opened is None:
             return
-        sheet_names, self._workbook_password = opened
+        self._apply_workbook(path, *opened)
+        self._refresh_roster_widgets()
+
+    def _apply_workbook(self, path: Path, sheet_names: list[str], password: str | None) -> None:
+        self._workbook_password = password
         self._workbook_path = path
         self._workbook_text.set(path.name)
         self._sheet_combobox["values"] = sheet_names
@@ -275,7 +314,6 @@ class FileSelectFrame(ttk.Frame):
             self._roster_sheet.set(self._remembered_roster_sheet)
         else:
             self._roster_sheet.set(guess_roster_sheet(sheet_names) or "")
-        self._refresh_roster_widgets()
 
     def _set_roster(self, path: Path) -> None:
         opened = self._open_with_password(path, load_sheet_names)

@@ -24,6 +24,7 @@ from payslip.ui.messages import (
     format_phone_prompt,
     format_preview_summary,
     format_problem_lines,
+    format_reload_note,
     format_selected_count,
 )
 from payslip.ui.theme import (
@@ -37,6 +38,8 @@ from payslip.ui.theme import (
 )
 
 RETRY_NOTE = "지난번에 만들지 못한 직원만 골라 두었습니다. 다른 직원도 고를 수 있습니다."
+RELOAD_BUTTON_TEXT = "다시 읽기"
+PROBLEM_HINT = "아래 직원은 만들지 않습니다. 고쳐서 저장한 뒤 '다시 읽기'를 누르세요."
 NO_PROBLEM_TEXT = "없습니다. 모든 직원이 명부와 맞습니다."
 REMEMBERED_BASE_DIR_NOTE = "지난번에 저장한 위치입니다. 다르면 '바꾸기…'를 눌러 주세요."
 
@@ -67,11 +70,15 @@ class PreviewFrame(ttk.Frame):
         base_dir: Path | None = None,
         remembered_base_dir: Path | None = None,
         pay_year: int | None = None,
+        on_reload: Callable[[], None] | None = None,
+        previous: "PreviewFrame | None" = None,
     ) -> None:
         """selected_sheets를 주면 그 시트의 직원만 골라 둔다. 주지 않으면 모두 골라 둔다.
 
         pay_year·pay_period·base_dir를 주면 파일명에서 추정한 귀속연월·급여대장 폴더 대신 쓴다.
         base_dir가 없고 remembered_base_dir(지난번 저장 위치)가 있으면 그 위치를 쓰고 알려 준다.
+        on_reload를 주면 '다시 읽기' 버튼을 둔다. 다시 읽은 화면에는 previous(방금까지 보던 화면)를
+        주어 뺀 직원·귀속연월·저장 위치를 이어 쓴다. 새로 확인된 직원은 골라 둔다.
         """
         super().__init__(master, padding=SCREEN_PADDING)
         self._preview = preview
@@ -91,6 +98,19 @@ class PreviewFrame(ttk.Frame):
         self._pay_year_text = tk.StringVar(value=str(shown_year))
         self._pay_period_text = tk.StringVar(value=str(guessed) if guessed else "")
         self._period_note = format_period_note(guessed_year, guessed, shown_year)
+        top_note = RETRY_NOTE if selected_sheets is not None else ""
+        if previous is not None:
+            self._pay_year_text.set(previous._pay_year_text.get())
+            self._pay_period_text.set(previous._pay_period_text.get())
+            self._period_note = previous._period_note
+            self._base_dir = previous._base_dir
+            self._remembered_base_dir = previous._remembered_base_dir
+            deselected = previous.deselected_sheet_names
+            selected_sheets = {e.sheet_name for e in self._employees} - deselected
+            top_note = format_reload_note(
+                previous.preview.roster_match.problem_count, preview.roster_match.problem_count
+            )
+        self._top_note = top_note
         self._output_text = tk.StringVar()
         self._selected_text = tk.StringVar()
         self._search_text = tk.StringVar()
@@ -101,8 +121,10 @@ class PreviewFrame(ttk.Frame):
         ttk.Label(self, text=format_preview_summary(preview), style=HINT).pack(
             anchor="w", pady=(6, 0)
         )
-        if selected_sheets is not None:
-            ttk.Label(self, text=RETRY_NOTE, style=KICKER).pack(anchor="w", pady=(4, 0))
+        if top_note:
+            ttk.Label(self, text=top_note, style=KICKER, wraplength=scaled(self, 640)).pack(
+                anchor="w", pady=(4, 0)
+            )
         ttk.Frame(self, height=16).pack()
 
         body = ttk.Frame(self)
@@ -166,10 +188,14 @@ class PreviewFrame(ttk.Frame):
         )
         problem_box = ttk.LabelFrame(body, text=problem_title, padding=(12, 8))
         problem_box.grid(row=0, column=1, sticky="nsew")
+        if on_reload is not None:
+            ttk.Button(problem_box, text=RELOAD_BUTTON_TEXT, command=on_reload).pack(
+                side="bottom", anchor="w", pady=(8, 0)
+            )
         if problem_lines:
             ttk.Label(
                 problem_box,
-                text="아래 직원은 만들지 않습니다. 고친 뒤 다시 불러오세요.",
+                text=PROBLEM_HINT,
                 style=HINT,
                 wraplength=scaled(self, 240),
             ).pack(side="top", anchor="w", pady=(0, 6))
@@ -248,6 +274,18 @@ class PreviewFrame(ttk.Frame):
     def selected_sheet_names(self) -> list[str]:
         """지금 골라 둔 직원의 시트 이름."""
         return [employee.sheet_name for employee in self._selected_employees()]
+
+    @property
+    def deselected_sheet_names(self) -> set[str]:
+        """담당자가 뺀 직원의 시트 이름."""
+        return {employee.sheet_name for employee in self._employees}.difference(
+            self.selected_sheet_names
+        )
+
+    @property
+    def top_note(self) -> str:
+        """화면 위 안내. (실패한 직원만 골라 둠, 다시 읽음) 없으면 빈 글자."""
+        return self._top_note
 
     @property
     def pay_year(self) -> int | None:

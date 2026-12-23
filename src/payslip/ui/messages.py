@@ -48,6 +48,22 @@ def format_problem_lines(preview: Preview) -> list[str]:
     return lines
 
 
+def format_reload_note(problems_before: int, problems_after: int) -> str:
+    """'다시 읽기'를 누른 뒤의 안내. 고친 내용이 반영되었는지 직원 수로 알려 준다."""
+    text = "급여대장과 명부를 다시 읽었습니다."
+    if problems_before != problems_after:
+        return (
+            f"{text} 명부와 맞지 않는 직원이 "
+            f"{problems_before}명에서 {problems_after}명으로 바뀌었습니다."
+        )
+    if problems_after:
+        return (
+            f"{text} 명부와 맞지 않는 직원은 그대로 {problems_after}명입니다. "
+            "엑셀에서 저장했는지 확인해 주세요."
+        )
+    return text
+
+
 def format_period_note(pay_year: int | None, pay_period: int | None, shown_year: int) -> str:
     """귀속연월 옆 안내. 파일명에서 연도·월을 찾지 못했을 때만 보인다. shown_year는 채워 둔 연도."""
     if pay_period is None:
