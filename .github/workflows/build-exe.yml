@@ -68,6 +68,11 @@ jobs:
           if (-not $title) { throw "60초 안에 '급여명세서 PDF 만들기' 창이 뜨지 않았습니다." }
           Write-Output "창이 떴습니다: $title"
 
+      # 창이 뜰 때까지 몇 초인지 재서 실행 요약에 올린다. CI PC는 담당자 PC와 빠르기가 달라,
+      # 느리다고 실패시키지는 않고 지난 실행과 견주어 보는 데 쓴다.
+      - name: 켜지는 시간 재기
+        run: .venv\Scripts\python.exe scripts\measure_startup.py dist\PayslipPDF.exe
+
       - uses: actions/upload-artifact@v7
         with:
           name: PayslipPDF-exe
