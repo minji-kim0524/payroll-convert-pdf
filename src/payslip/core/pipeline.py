@@ -187,6 +187,7 @@ def generate_payslips(
     stopped = False
     created_names: set[str] = set()  # 이번에 만든 파일은 새로 만들기를 골랐어도 바꾸지 않는다
 
+    converter.prepare(workbook_path, [employee.sheet_name for employee in employees])
     with tempfile.TemporaryDirectory(prefix=config.TEMP_PREFIX) as temp_dir:
         for index, employee in enumerate(employees):
             if should_stop is not None and should_stop():

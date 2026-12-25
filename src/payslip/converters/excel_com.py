@@ -18,7 +18,7 @@ Excel이 선택된 시트 수를 알려 주지 못할 때만, 내보낸 PDF 쪽 
 
 import importlib.util
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -51,6 +51,9 @@ class ExcelConverter:
         self._excel: Any = None
         self._workbook: Any = None
         self._workbook_path: Path | None = None
+
+    def prepare(self, workbook_path: Path, sheet_names: Sequence[str]) -> None:
+        """할 일이 없다. Excel과 급여대장을 열어 둔 채 쓰므로 묶어서 변환할 필요가 없다."""
 
     def convert(self, workbook_path: Path, sheet_name: str, output_path: Path) -> None:
         """workbook_path의 sheet_name 시트만 output_path에 암호화 전 PDF로 저장한다."""

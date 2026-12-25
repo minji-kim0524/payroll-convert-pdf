@@ -67,6 +67,10 @@ MACOS_FONT_CACHE_DIR = "~/Library/Caches/payslip/fontconfig"
 # 시트 하나를 PDF로 바꿀 때 기다릴 최대 시간(초). 넘으면 그 직원은 실패로 처리한다.
 LIBREOFFICE_TIMEOUT_SECONDS = 120
 
+# LibreOffice를 한 번 켜서 이어서 변환할 최대 직원 수. 켜는 시간이 변환보다 길어 묶으면 빨라진다.
+# 늘리면 조금 더 빨라지지만, 진행 표시가 멈춰 보이는 시간과 '멈추기'를 기다리는 시간이 길어진다.
+LIBREOFFICE_BATCH_SIZE = 8
+
 # LibreOffice 설정 폴더 이름 앞부분. 임시 폴더 안에 이 이름으로 만든다.
 LIBREOFFICE_SETTINGS_PREFIX = TEMP_PREFIX + "libreoffice-settings-"
 # 지우지 못하고 남은 설정 폴더는 이 시간(초)이 지나면 다음 실행 때 지운다.

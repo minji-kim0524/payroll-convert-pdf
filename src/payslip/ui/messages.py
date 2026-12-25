@@ -6,6 +6,7 @@
 import math
 from collections.abc import Sequence
 
+from payslip import config
 from payslip.core.naming import make_employee_label
 from payslip.core.pipeline import Preview, Report
 from payslip.core.roster import MatchedEmployee
@@ -106,6 +107,8 @@ def estimate_seconds_left(marks: Sequence[float], total: int) -> float | None:
 
     marks[0]은 첫 직원을 시작한 때, marks[i]는 i번째 직원을 끝낸 때다. (단조 시계, 초)
     첫 직원에는 Excel·LibreOffice를 띄우는 시간이 섞이므로, 두 명 이상 끝나면 빼고 잰다.
+    다만 LibreOffice는 여러 명을 묶어 변환해 묶음의 첫 직원에 시간이 몰린다. 첫 직원이 나머지
+    평균보다 묶음 크기만큼 오래 걸렸으면 묶음으로 보고, 첫 직원까지 넣어 평균을 낸다.
     """
     done = len(marks) - 1
     if done < 1 or done >= total:
@@ -114,6 +117,8 @@ def estimate_seconds_left(marks: Sequence[float], total: int) -> float | None:
         per_employee = marks[1] - marks[0]
     else:
         per_employee = (marks[-1] - marks[1]) / (done - 1)
+        if marks[1] - marks[0] >= per_employee * config.LIBREOFFICE_BATCH_SIZE:
+            per_employee = (marks[-1] - marks[0]) / done
     return max(per_employee, 0.0) * (total - done)
 
 
