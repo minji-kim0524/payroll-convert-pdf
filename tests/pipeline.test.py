@@ -37,6 +37,11 @@ class FakeConverter:
         self.workbook_paths: list[Path] = []
         self.workbook_existed: list[bool] = []  # 변환하는 순간 급여대장 파일이 있었는지
         self.closed = False
+        self.prepared: list[str] = []
+
+    def prepare(self, workbook_path: Path, sheet_names) -> None:
+        assert not self.converted  # 변환을 시작하기 전에 알려야 묶을 수 있다
+        self.prepared = list(sheet_names)
 
     def convert(self, workbook_path: Path, sheet_name: str, output_path: Path) -> None:
         self.output_paths.append(output_path)
@@ -192,6 +197,14 @@ def test_generate_payslips_all_succeed_creates_encrypted_pdfs(tmp_path):
     assert report.succeeded_sheet_names == ("김철수", "이영희")
     reader = PdfReader(output_dir / "10월 급여명세서(이영희).pdf")
     assert reader.decrypt("0000002") == PasswordType.USER_PASSWORD
+
+
+def test_generate_payslips_tells_converter_all_sheets_in_order(tmp_path):
+    converter = FakeConverter()
+
+    generate_payslips(tmp_path / "급여대장.xlsx", EMPLOYEES, 10, tmp_path / "output", converter)
+
+    assert converter.prepared == converter.converted == ["김철수", "이영희"]
 
 
 def test_generate_payslips_conversion_error_continues_with_others(tmp_path):

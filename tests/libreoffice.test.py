@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from make_fixtures import create_payroll_workbook, write_blank_pdf
 from openpyxl import load_workbook
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 from payslip import config
 from payslip.converters import libreoffice
@@ -428,6 +428,147 @@ def test_convert_cannot_start_soffice_raises(payroll, tmp_path, monkeypatch):
         )
 
 
+# ── 여러 명 묶어 변환 (가짜 soffice) ─────────────
+
+
+class FakeBatchSoffice:
+    """받은 파일을 모두 변환한다. PDF 쪽 수를 시트 순서로 달리해 누구의 PDF인지 알 수 있게 한다.
+
+    bad_sheet가 들어 있으면 그 시트만 빼고 만든 뒤 오류로 끝난다. (실제 LibreOffice와 같다)
+    """
+
+    def __init__(self, bad_sheet: str | None = None, batch_error: Exception | None = None):
+        self.bad_sheet = bad_sheet
+        self.batch_error = batch_error
+        self.runs: list[list[str]] = []
+
+    def __call__(self, command, **kwargs):
+        output_dir = Path(command[command.index("--outdir") + 1])
+        sources = [Path(part) for part in command[command.index("--outdir") + 2 :]]
+        sheets = [load_workbook(source).active.title for source in sources]
+        self.runs.append(sheets)
+        if self.batch_error and len(sheets) > 1:
+            raise self.batch_error
+        for source, sheet in zip(sources, sheets, strict=True):
+            if sheet != self.bad_sheet:
+                writer = PdfWriter()
+                for _ in range(SHEETS.index(sheet) + 1):
+                    writer.add_blank_page(100, 100)
+                writer.write(output_dir / f"{source.stem}.pdf")
+        return subprocess.CompletedProcess(command, int(self.bad_sheet in sheets), b"", b"")
+
+
+EMPLOYEES = SHEETS[1:]
+
+
+def _batch_converter(monkeypatch, tmp_path, fake, batch_size=8) -> LibreOfficeConverter:
+    monkeypatch.setattr(libreoffice.subprocess, "run", fake)
+    monkeypatch.setattr(config, "LIBREOFFICE_BATCH_SIZE", batch_size)
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    monkeypatch.setattr(libreoffice.tempfile, "tempdir", str(temp_root))
+    return LibreOfficeConverter(soffice_path=Path("/fake/soffice"))
+
+
+def _page_count(path: Path) -> int:
+    return len(PdfReader(path).pages)
+
+
+def _left_files(tmp_path: Path) -> list[Path]:
+    """임시 폴더에 남은 급여대장 복사본과 PDF."""
+    return [p for p in (tmp_path / "temp").rglob("*") if p.suffix in (".pdf", ".xlsx")]
+
+
+def test_convert_prepared_sheets_runs_once_and_keeps_each_own_pdf(payroll, tmp_path, monkeypatch):
+    fake = FakeBatchSoffice()
+    converter = _batch_converter(monkeypatch, tmp_path, fake)
+
+    converter.prepare(payroll, EMPLOYEES)
+    for sheet in EMPLOYEES:
+        converter.convert(payroll, sheet, tmp_path / f"{sheet}.pdf")
+
+    assert fake.runs == [list(EMPLOYEES)]
+    assert [_page_count(tmp_path / f"{sheet}.pdf") for sheet in EMPLOYEES] == [2, 3, 4]
+    assert _left_files(tmp_path) == []
+
+
+def test_convert_batch_is_limited_to_batch_size(payroll, tmp_path, monkeypatch):
+    fake = FakeBatchSoffice()
+    converter = _batch_converter(monkeypatch, tmp_path, fake, batch_size=2)
+
+    converter.prepare(payroll, EMPLOYEES)
+    for sheet in EMPLOYEES:
+        converter.convert(payroll, sheet, tmp_path / f"{sheet}.pdf")
+
+    assert fake.runs == [["김철수", "이영희"], ["박민수"]]
+    assert _page_count(tmp_path / "박민수.pdf") == 4
+
+
+def test_convert_batch_starts_from_asked_sheet_when_some_are_skipped(
+    payroll, tmp_path, monkeypatch
+):
+    fake = FakeBatchSoffice()
+    converter = _batch_converter(monkeypatch, tmp_path, fake)
+
+    converter.prepare(payroll, EMPLOYEES)
+    converter.convert(payroll, "이영희", tmp_path / "out.pdf")
+
+    assert fake.runs == [["이영희", "박민수"]]
+    assert _page_count(tmp_path / "out.pdf") == 3
+
+
+def test_convert_bad_sheet_in_batch_fails_alone(payroll, tmp_path, monkeypatch):
+    fake = FakeBatchSoffice(bad_sheet="이영희")
+    converter = _batch_converter(monkeypatch, tmp_path, fake)
+
+    converter.prepare(payroll, EMPLOYEES)
+    converter.convert(payroll, "김철수", tmp_path / "김철수.pdf")
+    with pytest.raises(ConversionError, match="종료 코드 1"):
+        converter.convert(payroll, "이영희", tmp_path / "이영희.pdf")
+    converter.convert(payroll, "박민수", tmp_path / "박민수.pdf")
+
+    # 묶음이 실패하면 그 묶음의 PDF는 쓰지 않고 한 명씩 다시 만든다
+    assert fake.runs == [list(EMPLOYEES), ["김철수"], ["이영희"], ["박민수"]]
+    assert _page_count(tmp_path / "박민수.pdf") == 4
+    assert _left_files(tmp_path) == []
+
+
+def test_convert_missing_sheet_in_batch_fails_alone(payroll, tmp_path, monkeypatch):
+    converter = _batch_converter(monkeypatch, tmp_path, FakeBatchSoffice())
+
+    converter.prepare(payroll, ["김철수", "없는사람"])
+    converter.convert(payroll, "김철수", tmp_path / "김철수.pdf")
+    with pytest.raises(ConversionError, match="찾지 못했습니다"):
+        converter.convert(payroll, "없는사람", tmp_path / "out.pdf")
+
+    assert _page_count(tmp_path / "김철수.pdf") == 2
+    assert _left_files(tmp_path) == []
+
+
+def test_convert_batch_timeout_switches_to_one_by_one(payroll, tmp_path, monkeypatch):
+    fake = FakeBatchSoffice(batch_error=subprocess.TimeoutExpired("soffice", 5))
+    converter = _batch_converter(monkeypatch, tmp_path, fake, batch_size=2)
+
+    names = [*EMPLOYEES, "요약"]
+    converter.prepare(payroll, names)
+    for sheet in names:
+        converter.convert(payroll, sheet, tmp_path / f"{sheet}.pdf")
+
+    # 두 번째 묶음은 시도하지 않는다
+    assert fake.runs == [["김철수", "이영희"], *([name] for name in names)]
+
+
+def test_close_removes_pdfs_not_used_yet(payroll, tmp_path, monkeypatch):
+    converter = _batch_converter(monkeypatch, tmp_path, FakeBatchSoffice())
+    converter.prepare(payroll, EMPLOYEES)
+    converter.convert(payroll, "김철수", tmp_path / "out.pdf")
+    assert len(_left_files(tmp_path)) == 2  # 멈추면 쓰지 않을, 암호화 전 PDF
+
+    converter.close()
+
+    assert list((tmp_path / "temp").iterdir()) == []
+
+
 # ── 실제 LibreOffice (설치된 PC에서만) ────────────
 
 requires_libreoffice = pytest.mark.skipif(
@@ -445,3 +586,27 @@ def test_convert_real_libreoffice_exports_only_target_sheet(payroll, tmp_path):
     assert "이영희" in text
     assert "김철수" not in text
     assert "요약" not in text
+
+
+@requires_libreoffice
+def test_convert_real_libreoffice_batch_keeps_each_employee_apart(payroll, tmp_path, monkeypatch):
+    runs = []
+    real_run = subprocess.run
+
+    def counting_run(command, **kwargs):
+        runs.append(command)
+        return real_run(command, **kwargs)
+
+    monkeypatch.setattr(libreoffice.subprocess, "run", counting_run)
+    converter = LibreOfficeConverter()
+    converter.prepare(payroll, EMPLOYEES)
+    try:
+        for sheet in EMPLOYEES:
+            converter.convert(payroll, sheet, tmp_path / f"{sheet}.pdf")
+    finally:
+        converter.close()
+
+    assert len(runs) == 1  # 한 번만 켰다
+    for sheet in EMPLOYEES:
+        text = "".join(page.extract_text() for page in PdfReader(tmp_path / f"{sheet}.pdf").pages)
+        assert [name for name in SHEETS if name in text] == [sheet]

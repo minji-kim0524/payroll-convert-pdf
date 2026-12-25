@@ -52,12 +52,12 @@ jobs:
         run: python -m pytest -rs --junitxml=pytest-report.xml
 
       # 테스트가 실패해도 돌려, 실패한 테스트와 원인을 요약 화면에 올린다.
-      # LibreOffice가 없으므로 실제 LibreOffice 변환 테스트 1개만 건너뛰어야 한다.
+      # LibreOffice가 없으므로 실제 LibreOffice 변환 테스트 2개만 건너뛰어야 한다.
       # 화면·끌어다 놓기(tkdnd) 테스트까지 건너뛰면 실패로 본다.
       - name: 테스트 결과 요약·건너뛴 테스트 확인
         if: ${{ !cancelled() && hashFiles('pytest-report.xml') != '' }}
         run: >
-          python scripts/test_report.py pytest-report.xml --max-skipped 1
+          python scripts/test_report.py pytest-report.xml --max-skipped 2
           --title "테스트 (Python ${{ matrix.python-version }})"
 
       - name: Excel 없는 PC의 변환기 선택 확인

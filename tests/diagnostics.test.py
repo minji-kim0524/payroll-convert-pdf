@@ -171,6 +171,9 @@ def test_default_log_dir_per_platform(monkeypatch, tmp_path, platform, expected_
 class MixedConverter:
     """직원마다 다른 결과를 낸다. 오류 메시지에 일부러 이름·주민번호·경로를 넣는다."""
 
+    def prepare(self, workbook_path: Path, sheet_names) -> None:
+        pass
+
     def convert(self, workbook_path: Path, sheet_name: str, output_path: Path) -> None:
         if sheet_name == FAKE_EMPLOYEES[1]:
             raise ConversionError(f"{sheet_name} 0000002 {workbook_path}")

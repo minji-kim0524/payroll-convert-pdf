@@ -194,6 +194,15 @@ def test_estimate_seconds_left_skips_first_employee_startup_time():
     assert estimate_seconds_left([0.0, 30.0, 34.0, 38.0], 10) == 4.0 * 7
 
 
+def test_estimate_seconds_left_batches_count_first_employee():
+    # 8명씩 묶으면 묶음의 첫 직원에 16초가 몰리고 나머지는 거의 바로 끝난다
+    first_batch = [0.0] + [16.0 + 0.01 * i for i in range(8)]
+    second_batch = [32.0 + 0.01 * i for i in range(8)]
+
+    assert estimate_seconds_left(first_batch, 24) == pytest.approx(32, abs=1)
+    assert estimate_seconds_left(first_batch + second_batch, 24) == pytest.approx(16, abs=1)
+
+
 def test_estimate_seconds_left_finished_is_none():
     assert estimate_seconds_left([0.0, 1.0, 2.0], 2) is None
 

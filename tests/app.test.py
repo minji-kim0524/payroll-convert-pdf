@@ -39,6 +39,9 @@ class BlankPdfConverter:
         self.workbook_paths = []
         BlankPdfConverter.created.append(self)
 
+    def prepare(self, workbook_path, sheet_names):
+        pass
+
     def convert(self, workbook_path, sheet_name, output_path):
         self.workbook_paths.append(workbook_path)
         write_blank_pdf(output_path)
