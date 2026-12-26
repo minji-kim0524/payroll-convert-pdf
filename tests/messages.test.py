@@ -262,3 +262,46 @@ def test_format_done_title_tells_result(report, expected):
 )
 def test_format_reload_note_tells_what_changed(before, after, expected):
     assert expected in format_reload_note(before, after)
+
+
+def _preview_with(match: RosterMatch) -> Preview:
+    return Preview(
+        workbook_path=Path("10월.xlsx"),
+        sheets=SheetSelection((), ()),
+        roster_match=match,
+        pay_period=10,
+    )
+
+
+def test_format_problem_lines_other_name_inside_sheet_comes_first():
+    match = RosterMatch((), ("박민수",), (), (), mismatched=(("이영희", "김철수"),))
+
+    assert format_problem_lines(_preview_with(match)) == [
+        "시트 안의 이름이 다름(다른 직원의 내용일 수 있음): 이영희 시트에 '김철수'",
+        "명부에 없음: 박민수",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("matched_count", "unverified_count", "expected"),
+    [
+        (3, 3, "확인해 주세요: 모든 직원"),
+        (3, 1, "확인해 주세요: 직원0"),
+        (20, 12, "직원9 외 2명"),
+    ],
+)
+def test_format_problem_lines_unverified_names_are_shortened(
+    matched_count, unverified_count, expected
+):
+    names = tuple(f"직원{index}" for index in range(matched_count))
+    match = RosterMatch(
+        tuple(MatchedEmployee(name, "0000001") for name in names),
+        (),
+        (),
+        (),
+        unverified=names[:unverified_count],
+    )
+
+    (line,) = format_problem_lines(_preview_with(match))
+
+    assert line.endswith(expected)

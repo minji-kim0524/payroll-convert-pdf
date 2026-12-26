@@ -12,6 +12,7 @@ from make_fixtures import (
     fake_roster_rows,
     write_blank_pdf,
 )
+from openpyxl import load_workbook
 from pypdf import PasswordType, PdfReader, PdfWriter
 
 from payslip.converters.base import ConversionError
@@ -116,6 +117,23 @@ def test_build_preview_duplicate_names_matched_by_sheet_employee_id(tmp_path):
         ("김민지(3)", "0000003", None, True),
         ("이영희", "0000004", None, False),
     ]
+
+
+@pytest.mark.parametrize("is_encrypted", [False, True])
+def test_build_preview_copied_sheet_of_other_employee_is_not_made(tmp_path, is_encrypted):
+    path = create_payroll_workbook(tmp_path / "10월.xlsx", roster_rows=fake_roster_rows())
+    workbook = load_workbook(path)
+    # 김철수 시트를 복사해 탭 이름만 이영희로 바꾼 급여대장
+    workbook["이영희"]["A2"], workbook["이영희"]["B2"] = "성명", "김철수"
+    workbook.save(path)
+    password = FAKE_FILE_PASSWORD if is_encrypted else None
+    if is_encrypted:
+        path = encrypt_workbook(path, tmp_path / "잠긴 10월.xlsx")
+
+    match = build_preview(path, path, "직원명부", workbook_password=password).roster_match
+
+    assert [employee.sheet_name for employee in match.matched] == ["김철수", "박민수"]
+    assert match.mismatched == (("이영희", "김철수"),)
 
 
 def test_build_preview_encrypted_workbook_with_roster_inside_uses_same_password(tmp_path):

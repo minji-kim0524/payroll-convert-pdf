@@ -16,6 +16,7 @@ from payslip.core.roster import (
     RosterEntry,
     RosterFormatError,
     RosterMatch,
+    check_names_inside_sheets,
     extract_birth_date,
     extract_password,
     extract_phone_suffix,
@@ -466,3 +467,95 @@ def test_find_employees_matches_part_of_name(query, expected):
 
 def test_find_employees_does_not_search_password():
     assert find_employees([MatchedEmployee("이영희", "0000002")], "0000002") == ()
+
+
+# ── check_names_inside_sheets ────────────────────
+
+ROSTER = [RosterEntry("김철수", "0000001"), RosterEntry("이영희", "0000002")]
+
+
+def _check_sheet(tmp_path, cells, sheet_name="이영희", entries=ROSTER, name=""):
+    """cells(칸 → 값)만 적힌 시트 하나를 만들어 확인한 결과."""
+    workbook = Workbook()
+    workbook.active.title = sheet_name
+    for address, value in cells.items():
+        workbook.active[address] = value
+    workbook.save(tmp_path / "급여대장.xlsx")
+    match = RosterMatch((MatchedEmployee(sheet_name, "0000002", name=name),), (), (), ())
+    return check_names_inside_sheets(match, tmp_path / "급여대장.xlsx", entries)
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        {"A3": "성명", "B3": "김철수"},
+        {"A3": "성 명", "D3": "김 철수"},  # 합친 칸이라 사이가 비어 있음
+        {"A3": "성명: 김철수"},
+        {"A3": "이름：김철수 님"},
+        {"A3": "성명", "B3": "부서", "A4": "김철수", "B4": "영업"},  # 제목이 옆으로 늘어선 표
+        {"A3": "성명", "B3": unicodedata.normalize("NFD", "김철수")},
+        {
+            "A3": "성명",
+            "B3": "김철수",
+            "A9": "이영희",
+        },  # 다른 곳에 그 이름이 있어도 성명 칸을 믿는다
+    ],
+)
+def test_check_names_inside_sheets_other_employee_is_not_made(tmp_path, cells):
+    match = _check_sheet(tmp_path, cells)
+
+    assert match.matched == ()
+    assert match.mismatched == (("이영희", "김철수"),)
+    assert match.problem_count == 1
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        {"A3": "성명", "B3": "이영희"},
+        {"A3": "성명: 이 영희 귀하"},
+        {"A3": "성명", "B3": "부서", "A4": "이영희", "B4": "영업"},
+        {"A1": "이영희 님", "A9": "작성자", "B9": "김철수"},  # 성명 칸은 없지만 이름이 있음
+    ],
+)
+def test_check_names_inside_sheets_own_name_is_fine(tmp_path, cells):
+    match = _check_sheet(tmp_path, cells)
+
+    assert [employee.sheet_name for employee in match.matched] == ["이영희"]
+    assert (match.mismatched, match.unverified) == ((), ())
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        {"A1": "급여명세서"},
+        {"A3": "성명"},
+        {"A3": "성명", "B3": "없는사람"},  # 명부에 없는 이름이라 누구인지 모른다
+        {"A9": "작성자", "B9": "김철수"},
+    ],
+)
+def test_check_names_inside_sheets_unknown_is_made_but_reported(tmp_path, cells):
+    match = _check_sheet(tmp_path, cells)
+
+    assert [employee.sheet_name for employee in match.matched] == ["이영희"]
+    assert match.unverified == ("이영희",)
+    assert match.has_problems is False
+
+
+def test_check_names_inside_sheets_numbered_sheet_uses_roster_name(tmp_path):
+    match = _check_sheet(
+        tmp_path, {"A3": "성명", "B3": "이영희"}, sheet_name="이영희(2)", name="이영희"
+    )
+
+    assert (match.mismatched, match.unverified) == ((), ())
+
+
+def test_check_names_inside_sheets_name_with_extra_letter_is_not_blocked(tmp_path):
+    entries = [RosterEntry("이영희", "0000001"), RosterEntry("이영희B", "0000002")]
+
+    match = _check_sheet(
+        tmp_path, {"A3": "성명", "B3": "이영희"}, sheet_name="이영희B", entries=entries
+    )
+
+    assert match.mismatched == ()
+    assert match.unverified == ("이영희B",)
