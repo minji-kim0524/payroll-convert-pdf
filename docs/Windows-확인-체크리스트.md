@@ -63,7 +63,7 @@ python tests\make_fixtures.py
 pytest
 ```
 
-- [ ] 모두 통과 (Mac 기준 602개)
+- [ ] 모두 통과 (Mac 기준 625개)
 - [ ] LibreOffice가 없으면 실제 LibreOffice 테스트 2개는 건너뜀 — 정상입니다
 
 ## 3. Excel 감지
@@ -225,6 +225,7 @@ python -m payslip
 - [ ] 인쇄 영역이 정해진 시트는 그 영역만 나옴
 - [ ] 직원이 아닌 시트(요약·합계 등)가 자동으로 빠지는지, 빠져야 하는데 남는 시트 이름이 있는지 확인 → 있으면 `src/payslip/config.py`의 `EXCLUDED_SHEET_NAMES`에 추가
 - [ ] 명부의 헤더 이름이 인식되는지 확인 → 안 되면 `ROSTER_NAME_HEADERS`, `ROSTER_ID_HEADERS`에 추가
+- [ ] 미리보기 오른쪽에 "시트 안에서 그 직원의 이름을 찾지 못해…"가 나오는지 확인 → "모든 직원"으로 나오면 성명 칸의 제목이 다른 것이므로 그 제목을 `ROSTER_NAME_HEADERS`에 추가
 - [ ] 동명이인이 있으면: 시트 안의 사번 위치와 제목이 인식되는지 확인 → 안 되면 `EMPLOYEE_ID_HEADERS`, `SHEET_EMPLOYEE_ID_SEARCH_ROWS` 조정
 - [ ] (LibreOffice가 있으면) 같은 시트를 LibreOffice로 만든 결과와 비교:
 
