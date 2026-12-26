@@ -11,6 +11,9 @@ from payslip.core.naming import make_employee_label
 from payslip.core.pipeline import Preview, Report
 from payslip.core.roster import MatchedEmployee
 
+# 이름을 확인하지 못한 직원을 이만큼만 적고 나머지는 '외 N명'으로 줄인다.
+UNVERIFIED_NAME_LIMIT = 10
+
 
 def format_preview_summary(preview: Preview) -> str:
     """미리보기 맨 위에 보여 줄 한 줄 요약."""
@@ -27,7 +30,11 @@ def format_preview_summary(preview: Preview) -> str:
 def format_problem_lines(preview: Preview) -> list[str]:
     """PDF를 만들 수 없는 직원과 제외한 시트를 담당자가 읽을 문장으로 만든다."""
     match = preview.roster_match
-    lines = [f"명부에 없음: {name}" for name in match.missing]
+    lines = [
+        f"시트 안의 이름이 다름(다른 직원의 내용일 수 있음): {sheet_name} 시트에 '{name}'"
+        for sheet_name, name in match.mismatched
+    ]
+    lines += [f"명부에 없음: {name}" for name in match.missing]
     lines += [
         f"명부에 같은 이름이 여러 명인데 시트의 사번으로 구분하지 못함: {name}"
         for name in match.duplicated
@@ -44,9 +51,25 @@ def format_problem_lines(preview: Preview) -> list[str]:
             + ", ".join(employee.sheet_name for employee in phone_needed)
         )
     lines += [f"주민번호 형식 확인 필요: {name}" for name in match.invalid]
+    if match.unverified:
+        lines.append(_format_unverified(match.unverified, len(match.matched)))
     if preview.sheets.excluded_sheets:
         lines.append("직원이 아니라서 제외한 시트: " + ", ".join(preview.sheets.excluded_sheets))
     return lines
+
+
+def _format_unverified(sheet_names: Sequence[str], matched_count: int) -> str:
+    """시트 안에서 이름을 찾지 못한 직원 안내. 만들기는 하므로 직접 보라고만 알린다."""
+    if len(sheet_names) == matched_count:
+        who = "모든 직원"
+    else:
+        who = ", ".join(sheet_names[:UNVERIFIED_NAME_LIMIT])
+        if len(sheet_names) > UNVERIFIED_NAME_LIMIT:
+            who += f" 외 {len(sheet_names) - UNVERIFIED_NAME_LIMIT}명"
+    return (
+        "시트 안에서 그 직원의 이름을 찾지 못해 내용이 맞는지 확인하지 못했습니다. "
+        f"만들기는 하니 직접 확인해 주세요: {who}"
+    )
 
 
 def format_reload_note(problems_before: int, problems_after: int) -> str:
@@ -54,12 +77,12 @@ def format_reload_note(problems_before: int, problems_after: int) -> str:
     text = "급여대장과 명부를 다시 읽었습니다."
     if problems_before != problems_after:
         return (
-            f"{text} 명부와 맞지 않는 직원이 "
+            f"{text} 확인이 필요한 직원이 "
             f"{problems_before}명에서 {problems_after}명으로 바뀌었습니다."
         )
     if problems_after:
         return (
-            f"{text} 명부와 맞지 않는 직원은 그대로 {problems_after}명입니다. "
+            f"{text} 확인이 필요한 직원은 그대로 {problems_after}명입니다. "
             "엑셀에서 저장했는지 확인해 주세요."
         )
     return text

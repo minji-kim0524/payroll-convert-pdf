@@ -429,7 +429,7 @@ class PreviewFrame(ttk.Frame):
             return
         if self._preview.roster_match.has_problems and not messagebox.askyesno(
             "확인이 필요한 직원이 있습니다",
-            "명부와 일치하지 않은 직원은 빼고 만듭니다. 계속할까요?",
+            "확인이 필요한 직원은 빼고 만듭니다. 계속할까요?",
             parent=self,
         ):
             return

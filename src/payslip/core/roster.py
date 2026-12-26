@@ -76,11 +76,15 @@ class RosterMatch:
     duplicated: tuple[str, ...]  # 명부에 같은 이름이 2명 이상인 시트 (동명이인)
     invalid: tuple[str, ...]  # 명부에 있으나 주민번호 형식이 잘못된 시트
     shared: tuple[str, ...] = ()  # 명부의 같은 사람에게 둘 이상 짝지어진 시트
+    # (시트 이름, 시트 안에 적힌 이름). 시트 안의 성명이 명부의 다른 직원인 시트
+    mismatched: tuple[tuple[str, str], ...] = ()
+    unverified: tuple[str, ...] = ()  # matched 중 시트 안에서 그 직원의 이름을 찾지 못한 시트
 
     @property
     def problem_count(self) -> int:
         """PDF를 만들 수 없어 담당자가 확인해야 하는 시트 수."""
-        return len(self.missing) + len(self.duplicated) + len(self.invalid) + len(self.shared)
+        problems = (self.missing, self.duplicated, self.invalid, self.shared, self.mismatched)
+        return sum(len(sheets) for sheets in problems)
 
     @property
     def has_problems(self) -> bool:
@@ -239,6 +243,54 @@ def read_sheet_employee_ids(
     return employee_ids
 
 
+def check_names_inside_sheets(
+    match: RosterMatch,
+    workbook_path: Path,
+    entries: Iterable[RosterEntry],
+    file_password: str | None = None,
+) -> RosterMatch:
+    """시트 안에 적힌 이름이 시트 이름의 직원과 맞는지 확인한 새 RosterMatch를 돌려준다.
+
+    다른 직원의 시트를 복사해 탭 이름만 바꾸면, 그 직원의 급여가 다른 사람의 암호로 만들어진다.
+    '성명' 같은 칸에 명부의 다른 직원 이름이 있으면 mismatched로 옮겨 만들지 않는다.
+    성명 칸이 없는 등 어느 쪽인지 알 수 없으면 막지 않고 unverified에 올려 알리기만 한다.
+    """
+    roster_names = {_searchable(entry.name): entry.name for entry in entries}
+    matched: list[MatchedEmployee] = []
+    mismatched: list[tuple[str, str]] = []
+    unverified: list[str] = []
+    with open_workbook(workbook_path, file_password) as workbook:
+        for employee in match.matched:
+            rows = list(
+                workbook[employee.sheet_name].iter_rows(
+                    max_row=config.SHEET_EMPLOYEE_ID_SEARCH_ROWS, values_only=True
+                )
+            )
+            own_name = _searchable(employee.name or employee.sheet_name)
+            labeled = _names_at_name_labels(rows)
+            if own_name not in labeled:
+                # '김민지A'처럼 구분하는 글자를 붙인 이름은 다른 사람이라고 단정하지 않는다.
+                others = [
+                    roster_names[name]
+                    for name in labeled
+                    if name in roster_names
+                    and not name.startswith(own_name)
+                    and not own_name.startswith(name)
+                ]
+                if others:
+                    mismatched.append((employee.sheet_name, others[0]))
+                    continue
+                if not any(_name_in_cell(cell) == own_name for row in rows for cell in row):
+                    unverified.append(employee.sheet_name)
+            matched.append(employee)
+    return dataclasses.replace(
+        match,
+        matched=tuple(matched),
+        mismatched=tuple(mismatched),
+        unverified=tuple(unverified),
+    )
+
+
 def match_employees(
     sheet_names: Iterable[str],
     entries: Iterable[RosterEntry],
@@ -368,6 +420,35 @@ def _find_employee_id_in_rows(rows: Iterable[Sequence[object]]) -> str | None:
     return None
 
 
+def _names_at_name_labels(rows: Sequence[Sequence[object]]) -> list[str]:
+    """'성명' 같은 제목 칸이 가리키는 값들. 비교할 수 있게 _name_in_cell로 다듬어 돌려준다.
+
+    한 칸에 함께 적힌 값('성명: 김민지'), 오른쪽 첫 값, 바로 아래 값을 모두 본다.
+    (제목이 옆으로 늘어선 표에서는 아래 칸이 값이다. 이름이 아닌 값은 부르는 쪽이 명부로 거른다)
+    """
+    names: list[str] = []
+    for index, row in enumerate(rows):
+        for column, cell in enumerate(row):
+            label, _, inline_value = _without_spaces(cell).replace("：", ":").partition(":")
+            if label not in config.ROSTER_NAME_HEADERS:
+                continue
+            if inline_value:
+                names.append(_name_in_cell(inline_value))
+                continue
+            right = next((_name_in_cell(value) for value in row[column + 1 :] if value), "")
+            below = _name_in_cell(_cell(rows[index + 1], column)) if index + 1 < len(rows) else ""
+            names += [name for name in (right, below) if name]
+    return names
+
+
+def _name_in_cell(value: object) -> str:
+    """셀 값을 이름끼리 비교할 글자로 바꾼다. '김민지 님'의 '님' 같은 말은 뗀다."""
+    text = _searchable(value)
+    for honorific in config.NAME_HONORIFICS:
+        text = text.removesuffix(honorific)
+    return text
+
+
 def _resident_digits(resident_number: object) -> str | None:
     """주민번호 셀 값에서 '-'와 공백을 뺀 숫자만 꺼낸다. 숫자가 아니면 None."""
     if resident_number is None or isinstance(resident_number, bool):
@@ -409,8 +490,11 @@ def _cell(row: Sequence[object], column: int) -> object:
     return row[column] if column < len(row) else None
 
 
-def _searchable(name: str) -> str:
-    """이름 찾기에 쓰는 글자. Mac에서 자모로 나뉘어 저장된 한글도 같은 글자로 본다."""
+def _searchable(name: object) -> str:
+    """이름 찾기와 시트 안 이름 확인에 쓰는 글자.
+
+    Mac에서 자모로 나뉘어 저장된 한글도 같은 글자로 본다.
+    """
     return unicodedata.normalize("NFC", _without_spaces(name)).casefold()
 
 

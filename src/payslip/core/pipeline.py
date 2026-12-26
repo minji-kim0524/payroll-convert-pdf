@@ -20,6 +20,7 @@ from payslip.core.period import guess_pay_period, guess_pay_year
 from payslip.core.roster import (
     MatchedEmployee,
     RosterMatch,
+    check_names_inside_sheets,
     load_roster,
     match_employees,
     read_sheet_employee_ids,
@@ -76,6 +77,7 @@ def build_preview(
 
     명부가 급여대장 안의 시트라면 roster_path에 급여대장 경로를, roster_sheet에 시트 이름을 준다.
     이때 명부 시트는 직원 시트에서 자동으로 제외한다.
+    시트 안의 성명이 명부의 다른 직원이면 그 시트는 만들지 않게 뺀다.
     명부에 같은 이름이 여러 명인 시트만 시트 안의 사번을 읽어 명부의 누구인지 찾는다.
     암호가 걸린 파일은 workbook_password·roster_password로 연다. 명부가 급여대장 안에 있으면
     roster_password를 주지 않아도 급여대장 암호를 쓴다.
@@ -95,10 +97,15 @@ def build_preview(
         if duplicate_sheets
         else {}
     )
+    roster_match = match_employees(sheets.employee_sheets, entries, sheet_employee_ids)
+    if roster_match.matched:
+        roster_match = check_names_inside_sheets(
+            roster_match, workbook_path, entries, workbook_password
+        )
     preview = Preview(
         workbook_path=workbook_path,
         sheets=sheets,
-        roster_match=match_employees(sheets.employee_sheets, entries, sheet_employee_ids),
+        roster_match=roster_match,
         pay_period=guess_pay_period(workbook_path.name),
         workbook_password=workbook_password,
         pay_year=guess_pay_year(workbook_path.name),
@@ -125,7 +132,8 @@ def _note_preview(
         "짝 맞춤: "
         f"맞음 {len(match.matched)}, 명부에 없음 {len(match.missing)}, "
         f"동명이인 {len(match.duplicated)}, 주민번호 형식 오류 {len(match.invalid)}, "
-        f"한 사람에 여러 시트 {len(match.shared)}, 사번 읽은 시트 {id_lookup_count}"
+        f"한 사람에 여러 시트 {len(match.shared)}, 사번 읽은 시트 {id_lookup_count}, "
+        f"시트 안 이름이 다름 {len(match.mismatched)}, 이름 확인 못 함 {len(match.unverified)}"
     )
 
 

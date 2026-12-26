@@ -29,6 +29,7 @@ EXCLUDED_SHEET_NAMES = frozenset({"요약", "합계", "직원명부"})
 ROSTER_SHEET_KEYWORDS = ("명부", "명단")
 
 # 주민번호 명부의 헤더로 인식할 이름. 공백은 무시하고 비교한다.
+# 이름 헤더는 직원 시트 안의 성명 칸을 찾아 시트 이름과 맞는지 확인할 때도 쓴다.
 ROSTER_NAME_HEADERS = frozenset({"이름", "성명", "직원명", "사원명"})
 ROSTER_ID_HEADERS = frozenset({"주민번호", "주민등록번호", "주민번호뒷자리", "주민등록번호뒷자리"})
 
@@ -36,8 +37,11 @@ ROSTER_ID_HEADERS = frozenset({"주민번호", "주민등록번호", "주민번�
 # 동명이인 시트는 시트 안의 사번으로 명부의 누구인지 찾는다.
 EMPLOYEE_ID_HEADERS = frozenset({"사번", "사원번호", "직원번호"})
 
-# 직원 시트에서 사번을 찾을 때 위에서부터 살펴볼 최대 줄 수.
+# 직원 시트에서 사번과 성명을 찾을 때 위에서부터 살펴볼 최대 줄 수.
 SHEET_EMPLOYEE_ID_SEARCH_ROWS = 30
+
+# 시트 안의 이름 뒤에 붙어 있으면 떼고 비교할 말. 예: "김민지 님"
+NAME_HONORIFICS = ("님", "귀하")
 
 # 동명이인 PDF 파일명에 넣을 이름. suffix는 생년월일(예: 980101) 또는 휴대폰번호 뒤 4자리.
 # 예: "10월 급여명세서(김민지_980101).pdf"
