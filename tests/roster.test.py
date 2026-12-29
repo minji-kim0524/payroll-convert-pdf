@@ -40,7 +40,13 @@ from payslip.core.roster import (
         (" 000000 - 0000002 ", "0000002"),
         ("0000003", "0000003"),
         (9001011000004, "1000004"),  # 숫자형 셀
-        (101011000005, "1000005"),  # 앞자리 0이 빠진 12자리
+        (101013000005, "3000005"),  # 2001년생: 0이 하나 빠진 12자리
+        (12313000006, "3000006"),  # 2000년 12월생: 0이 두 개 빠진 11자리
+        (1014000007, "4000007"),  # 2000년 1월생: 0이 세 개 빠진 10자리
+        (1014000007.0, "4000007"),
+        (2297000008, "7000008"),  # 2000년 2월 29일생 외국인
+        ("1014000009", "4000009"),  # 0이 빠진 채 글자로 바뀐 셀
+        ("101-4000010", "4000010"),
         (9001011000006.0, "1000006"),
     ],
 )
@@ -55,6 +61,23 @@ def test_extract_password_invalid_formats_returns_none(value):
     assert extract_password(value) is None
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "980101-100001",  # 뒷자리에서 숫자 하나가 빠짐
+        98010100001,  # 숫자형 셀에서 두 자리가 빠짐
+        101231300001,  # 0을 채우면 날짜는 맞지만 2000년대생 번호가 아님 (010123-1300001)
+        "101231-30001",  # 0을 채우면 맞아 보이지만(001012-3130001) 뒷자리가 5자리
+        13013000001,  # 0을 채워도 13월
+        "01013000001",  # 0으로 시작하므로 앞의 0이 사라진 값이 아님 (휴대폰번호 등)
+        133000001,  # 9자리
+    ],
+)
+def test_extract_password_missing_digits_returns_none(value):
+    assert extract_password(value) is None
+    assert extract_birth_date(value) is None
+
+
 # ── load_roster ──────────────────────────────────
 
 
@@ -66,6 +89,18 @@ def test_load_roster_separate_file_reads_names_and_passwords(tmp_path):
     assert [(entry.name, entry.password) for entry in entries] == [
         ("김철수", "0000001"),
         ("이영희", "0000002"),
+    ]
+
+
+def test_load_roster_number_cells_restores_lost_leading_zeros(tmp_path):
+    rows = [("김철수", 1013000001), ("이영희", 98010100002)]
+    path = create_roster_workbook(tmp_path / "명부.xlsx", rows)
+
+    entries = load_roster(path)
+
+    assert [(entry.password, entry.birth_date) for entry in entries] == [
+        ("3000001", "000101"),
+        (None, None),
     ]
 
 
@@ -170,7 +205,9 @@ def test_roster_entry_repr_hides_birth_date():
         ("980101-0000001", "980101"),
         ("9801010000001", "980101"),
         (" 000229 - 0000002 ", "000229"),  # 윤년 2월 29일
-        (101010000003, "010101"),  # 앞자리 0이 빠진 12자리
+        (101013000003, "010101"),  # 0이 하나 빠진 12자리
+        (12313000004, "001231"),  # 0이 두 개 빠진 11자리
+        (1014000005, "000101"),  # 0이 세 개 빠진 10자리
     ],
 )
 def test_extract_birth_date_valid_formats_returns_front_six_digits(value, expected):
