@@ -63,7 +63,7 @@ python tests\make_fixtures.py
 pytest
 ```
 
-- [ ] 모두 통과 (Mac 기준 625개)
+- [ ] 모두 통과 (Mac 기준 641개)
 - [ ] LibreOffice가 없으면 실제 LibreOffice 테스트 2개는 건너뜀 — 정상입니다
 
 ## 3. Excel 감지
