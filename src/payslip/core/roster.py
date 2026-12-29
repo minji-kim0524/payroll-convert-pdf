@@ -24,6 +24,11 @@ from payslip.core.workbook import open_workbook
 _DIGITS_ONLY = re.compile(r"[0-9]+")
 # 엑셀이 같은 이름의 시트를 허용하지 않아 붙이는 번호. 예: '김민지(2)', '김민지_2'
 _SHEET_COPY_NUMBER = re.compile(r"^(.+?)(?:\(\d+\)|_\d+)$")
+_RESIDENT_NUMBER_LENGTH = 13
+_BACK_LENGTH = 7  # 주민번호 뒷자리
+# 엑셀이 숫자로 저장하면 앞의 0이 사라진다. 2001~2009년생은 12자리, 2000년생은 10~11자리가 된다.
+_LOST_ZERO_LENGTHS = (10, 11, 12)
+_BORN_IN_2000S = ("3", "4", "7", "8")  # 2000년대생의 뒷자리 첫 숫자 (7·8은 외국인)
 _PHONE_SUFFIX_LENGTH = 4
 _PHONE_NUMBER_LENGTHS = (_PHONE_SUFFIX_LENGTH, 10, 11)
 
@@ -136,16 +141,10 @@ def extract_password(resident_number: object) -> str | None:
     """주민번호에서 뒷자리 7자리를 꺼낸다. 형식이 틀리면 None.
 
     허용: '000000-0000001', '0000000000001', 뒷자리만 '0000001', 숫자형 셀.
-    엑셀이 숫자로 저장해 앞자리 0이 빠진 12자리도 허용한다(뒷자리는 그대로이므로).
+    엑셀이 숫자로 저장해 앞의 0이 사라진 값도 허용한다. (_restore_leading_zeros)
     """
     digits = _resident_digits(resident_number)
-    if digits is None:
-        return None
-    if len(digits) in (12, 13):
-        return digits[-7:]
-    if len(digits) == 7:
-        return digits
-    return None
+    return digits[-_BACK_LENGTH:] if digits is not None else None
 
 
 def extract_birth_date(resident_number: object) -> str | None:
@@ -154,15 +153,10 @@ def extract_birth_date(resident_number: object) -> str | None:
     뒷자리만 적힌 명부이거나, 날짜가 될 수 없는 값(예: '000000')이면 None.
     """
     digits = _resident_digits(resident_number)
-    if digits is None or len(digits) not in (12, 13):
+    if digits is None or len(digits) != _RESIDENT_NUMBER_LENGTH:
         return None
-    birth_date = digits[:-7].zfill(6)
-    month, day = int(birth_date[2:4]), int(birth_date[4:6])
-    try:
-        date(2000, month, day)  # 2000년은 윤년이라 2월 29일도 통과한다
-    except ValueError:
-        return None
-    return birth_date
+    birth_date = digits[:-_BACK_LENGTH]
+    return birth_date if _is_birth_date(birth_date) else None
 
 
 def normalize_employee_id(value: object) -> str | None:
@@ -450,15 +444,45 @@ def _name_in_cell(value: object) -> str:
 
 
 def _resident_digits(resident_number: object) -> str | None:
-    """주민번호 셀 값에서 '-'와 공백을 뺀 숫자만 꺼낸다. 숫자가 아니면 None."""
+    """주민번호 셀 값을 숫자 13자리 또는 뒷자리 7자리로 바꾼다. 형식이 틀리면 None."""
     if resident_number is None or isinstance(resident_number, bool):
         return None
     if isinstance(resident_number, float):
         if not resident_number.is_integer():
             return None
         resident_number = int(resident_number)
-    digits = str(resident_number).strip().replace("-", "").replace(" ", "")
-    return digits if _DIGITS_ONLY.fullmatch(digits) else None
+    text = _without_spaces(resident_number)
+    digits = text.replace("-", "")
+    if not _DIGITS_ONLY.fullmatch(digits):
+        return None
+    if len(digits) in (_RESIDENT_NUMBER_LENGTH, _BACK_LENGTH):
+        return digits
+    return _restore_leading_zeros(text)
+
+
+def _restore_leading_zeros(text: str) -> str | None:
+    """앞의 0이 사라진 주민번호에 0을 채워 13자리로 돌려준다. 그런 값이 아니면 None.
+
+    숫자를 빠뜨리고 적은 번호에 0을 채우면 엉뚱한 암호가 걸린다. 그래서 0을 채운 값이
+    2000년대생의 주민번호로 맞을 때(날짜, 뒷자리 첫 숫자)만 받는다.
+    """
+    digits = text.replace("-", "")
+    if len(digits) not in _LOST_ZERO_LENGTHS or digits.startswith("0"):
+        return None
+    if "-" in text and len(text.rpartition("-")[2]) != _BACK_LENGTH:
+        return None  # 뒷자리에서 숫자가 빠졌다
+    restored = digits.zfill(_RESIDENT_NUMBER_LENGTH)
+    front, back = restored[:-_BACK_LENGTH], restored[-_BACK_LENGTH:]
+    return restored if _is_birth_date(front) and back.startswith(_BORN_IN_2000S) else None
+
+
+def _is_birth_date(front: str) -> bool:
+    """주민번호 앞자리 6자리(YYMMDD)가 날짜가 될 수 있는지 확인한다."""
+    try:
+        date(2000, int(front[2:4]), int(front[4:6]))  # 2000년은 윤년이라 2월 29일도 통과한다
+    except ValueError:
+        return False
+    return True
 
 
 def _find_header(rows: Iterator[Sequence[object]]) -> tuple[int, int, int | None]:
