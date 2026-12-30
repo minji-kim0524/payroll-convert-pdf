@@ -136,6 +136,18 @@ def test_build_preview_copied_sheet_of_other_employee_is_not_made(tmp_path, is_e
     assert match.mismatched == (("이영희", "김철수"),)
 
 
+def test_build_preview_employee_without_sheet_is_reported_and_others_are_made(tmp_path):
+    names = ["김철수", "이영희"]
+    path = create_payroll_workbook(tmp_path / "10월.xlsx", names, roster_rows=fake_roster_rows())
+
+    match = build_preview(path, path, "직원명부").roster_match
+
+    # 시트 안 이름 확인을 거친 뒤에도 남아 있어야 한다
+    assert match.without_sheet == (("박민수", None),)
+    assert [employee.sheet_name for employee in match.matched] == names
+    assert match.has_problems is False
+
+
 def test_build_preview_encrypted_workbook_with_roster_inside_uses_same_password(tmp_path):
     plain = create_payroll_workbook(tmp_path / "원본.xlsx", roster_rows=fake_roster_rows())
     workbook = encrypt_workbook(plain, tmp_path / "2026년 10월 급여대장.xlsx")

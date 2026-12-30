@@ -468,6 +468,42 @@ def test_read_sheet_employee_ids_fixture_workbook(tmp_path):
     assert read_sheet_employee_ids(path, ["김민지", "김민지(2)"]) == {"김민지(2)": "2048"}
 
 
+def test_match_employees_roster_only_employees_reported_in_roster_order_not_blocking():
+    entries = [
+        RosterEntry("박민수", "0000003"),
+        RosterEntry("김철수", "0000001"),
+        RosterEntry("최지우", None),  # 주민번호가 잘못되어도 시트가 없는 것은 알린다
+        RosterEntry("합계", None),  # 명부 아래의 합계 줄
+    ]
+
+    result = match_employees(["김 철수"], entries)
+
+    assert result.without_sheet == (("박민수", None), ("최지우", None))
+    assert result.has_problems is False
+
+
+def test_match_employees_sheet_with_problem_is_not_reported_as_without_sheet():
+    entries = [RosterEntry("김철수", None), RosterEntry("이영희", "0000002")]
+
+    result = match_employees(["김철수", "이영희", "이 영희"], entries)
+
+    assert (result.invalid, result.shared) == (("김철수",), ("이영희", "이 영희"))
+    assert result.without_sheet == ()
+
+
+def test_match_employees_same_name_without_sheet_reported_with_employee_id():
+    result = match_employees(["김민지"], TWO_KIMS_DIFFERENT_BIRTH, {"김민지": "1023"})
+
+    assert result.without_sheet == (("김민지", "2048"),)
+
+
+def test_match_employees_undecided_same_name_is_not_reported_as_without_sheet():
+    result = match_employees(["김민지"], TWO_KIMS_DIFFERENT_BIRTH)
+
+    assert result.duplicated == ("김민지",)
+    assert result.without_sheet == ()
+
+
 def test_problem_count_adds_every_problem_list():
     match = RosterMatch(
         matched=(),

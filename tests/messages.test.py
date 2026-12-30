@@ -305,3 +305,17 @@ def test_format_problem_lines_unverified_names_are_shortened(
     (line,) = format_problem_lines(_preview_with(match))
 
     assert line.endswith(expected)
+
+
+def test_format_problem_lines_employees_without_sheet_are_all_listed_last():
+    names = tuple((f"직원{index}", None) for index in range(12))
+    match = RosterMatch((), ("박민수",), (), (), without_sheet=(*names, ("김민지", "2048")))
+    preview = _preview_with(match)
+
+    first, last = format_problem_lines(preview)
+
+    assert first == "명부에 없음: 박민수"
+    assert last.startswith("명부에는 있지만 급여대장에 시트가 없는 직원 13명")
+    assert all(name in last for name, _ in names)
+    assert last.endswith("김민지 (사번 2048)")
+    assert format_preview_summary(preview).endswith("확인 필요 1명")  # 막는 문제로 세지 않는다
