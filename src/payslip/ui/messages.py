@@ -28,7 +28,7 @@ def format_preview_summary(preview: Preview) -> str:
 
 
 def format_problem_lines(preview: Preview) -> list[str]:
-    """PDF를 만들 수 없는 직원과 제외한 시트를 담당자가 읽을 문장으로 만든다."""
+    """PDF를 만들 수 없는 직원과 제외한 시트, 시트가 없는 직원을 담당자가 읽을 문장으로 만든다."""
     match = preview.roster_match
     lines = [
         f"시트 안의 이름이 다름(다른 직원의 내용일 수 있음): {sheet_name} 시트에 '{name}'"
@@ -55,6 +55,8 @@ def format_problem_lines(preview: Preview) -> list[str]:
         lines.append(_format_unverified(match.unverified, len(match.matched)))
     if preview.sheets.excluded_sheets:
         lines.append("직원이 아니라서 제외한 시트: " + ", ".join(preview.sheets.excluded_sheets))
+    if match.without_sheet:
+        lines.append(_format_without_sheet(match.without_sheet))
     return lines
 
 
@@ -69,6 +71,20 @@ def _format_unverified(sheet_names: Sequence[str], matched_count: int) -> str:
     return (
         "시트 안에서 그 직원의 이름을 찾지 못해 내용이 맞는지 확인하지 못했습니다. "
         f"만들기는 하니 직접 확인해 주세요: {who}"
+    )
+
+
+def _format_without_sheet(employees: Sequence[tuple[str, str | None]]) -> str:
+    """명부에는 있는데 시트가 없는 직원 안내.
+
+    퇴사자가 많아도 정작 빠뜨린 직원이 가려지지 않게, 이름을 줄이지 않고 모두 적는다.
+    """
+    names = [
+        f"{name} (사번 {employee_id})" if employee_id else name for name, employee_id in employees
+    ]
+    return (
+        f"명부에는 있지만 급여대장에 시트가 없는 직원 {len(names)}명"
+        f"(퇴사자 등이면 그대로 두세요): {', '.join(names)}"
     )
 
 

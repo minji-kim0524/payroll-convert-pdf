@@ -133,7 +133,8 @@ def _note_preview(
         f"맞음 {len(match.matched)}, 명부에 없음 {len(match.missing)}, "
         f"동명이인 {len(match.duplicated)}, 주민번호 형식 오류 {len(match.invalid)}, "
         f"한 사람에 여러 시트 {len(match.shared)}, 사번 읽은 시트 {id_lookup_count}, "
-        f"시트 안 이름이 다름 {len(match.mismatched)}, 이름 확인 못 함 {len(match.unverified)}"
+        f"시트 안 이름이 다름 {len(match.mismatched)}, 이름 확인 못 함 {len(match.unverified)}, "
+        f"명부에만 있음 {len(match.without_sheet)}"
     )
 
 

@@ -13,7 +13,7 @@ import dataclasses
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -84,6 +84,8 @@ class RosterMatch:
     # (시트 이름, 시트 안에 적힌 이름). 시트 안의 성명이 명부의 다른 직원인 시트
     mismatched: tuple[tuple[str, str], ...] = ()
     unverified: tuple[str, ...] = ()  # matched 중 시트 안에서 그 직원의 이름을 찾지 못한 시트
+    # 명부에 있으나 시트가 없는 직원 (이름, 동명이인이면 사번). 퇴사자일 수 있어 알리기만 한다
+    without_sheet: tuple[tuple[str, str | None], ...] = ()
 
     @property
     def problem_count(self) -> int:
@@ -297,6 +299,7 @@ def match_employees(
     사번으로 한 명을 정하지 못하면 어느 쪽 주민번호인지 알 수 없으므로 duplicated로 보낸다.
     명부의 한 사람에게 시트가 둘 이상 짝지어지면(예: '김민지'와 '김 민지', 같은 사번이 적힌
     동명이인 시트) 어느 시트가 그 사람 것인지 알 수 없으므로 모두 shared로 보낸다.
+    거꾸로 명부에는 있는데 짝지어진 시트가 없는 사람은 without_sheet에 올려 알린다.
     """
     entries_by_name = _group_by_name(entries)
     sheet_employee_ids = sheet_employee_ids or {}
@@ -333,7 +336,36 @@ def match_employees(
         else:
             matched.append(_matched_duplicate(sheet_name, entry, entry.password, candidates))
     return RosterMatch(
-        tuple(matched), tuple(missing), tuple(duplicated), tuple(invalid), tuple(shared)
+        tuple(matched),
+        tuple(missing),
+        tuple(duplicated),
+        tuple(invalid),
+        tuple(shared),
+        without_sheet=_find_without_sheet(entries_by_name, set(sheet_counts), duplicated),
+    )
+
+
+def _find_without_sheet(
+    entries_by_name: Mapping[str, list[RosterEntry]],
+    found_ids: Collection[int],
+    duplicated: Iterable[str],
+) -> tuple[tuple[str, str | None], ...]:
+    """명부에는 있는데 급여대장에 시트가 없는 직원 (이름, 동명이인이면 사번).
+
+    found_ids는 시트와 짝지어진 명부 줄의 id다. 누구의 시트인지 정하지 못한 동명이인은 시트가
+    없다고 말할 수 없으므로 뺀다. 명부 아래의 '합계' 같은 줄도 직원이 아니므로 뺀다.
+    """
+    undecided = {
+        id(entry)
+        for sheet_name in duplicated
+        for entry in _candidates_for_sheet(sheet_name, entries_by_name)
+    }
+    return tuple(
+        (entry.name, entry.employee_id if len(same_name) > 1 else None)
+        for name, same_name in entries_by_name.items()
+        if name not in config.EXCLUDED_SHEET_NAMES
+        for entry in same_name
+        if id(entry) not in found_ids and id(entry) not in undecided
     )
 
 
